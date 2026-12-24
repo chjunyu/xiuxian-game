@@ -196,13 +196,14 @@
         <!-- Combat Action Controls -->
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="flex flex-wrap items-center gap-1.5">
-            <button onpointerdown="triggerAttack()" class="px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] border border-[var(--border)] font-semibold active:scale-95">⚔️ 斩击 [J/左键]</button>
+            <button onpointerdown="triggerAttack()" class="px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] border border-[var(--border)] font-semibold active:scale-95">⚔️ 斩击/下劈 [J/左键]</button>
+            <button onpointerdown="triggerJump()" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/50 text-emerald-500 font-semibold active:scale-95">🦘 轻功跳跃 [Space]</button>
             <button onpointerdown="triggerChargeAttack()" class="px-2.5 py-1.5 rounded-lg bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] font-semibold active:scale-95">💥 蓄力破防 [长按J]</button>
-            <button onpointerdown="triggerDodge()" class="px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] font-semibold active:scale-95">💨 灵瞬闪避 [Space/右键]</button>
+            <button onpointerdown="triggerDodge()" class="px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] font-semibold active:scale-95">💨 灵瞬闪避 [Shift/右键]</button>
             <button onpointerdown="triggerTiangang()" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/50 text-amber-500 font-semibold active:scale-95">✨ 天罡技 [K]</button>
             <button onpointerdown="triggerDisha()" class="px-2.5 py-1.5 rounded-lg bg-sky-500/20 border border-sky-500/50 text-sky-500 font-semibold active:scale-95">🧪 地煞理化 [L]</button>
           </div>
-          <span class="text-[var(--muted-foreground)] hidden sm:inline">3D射线点地冲锋 · WASD移动 · Q/E微调视角</span>
+          <span class="text-[var(--muted-foreground)] hidden sm:inline">Space二段轻功跳 · 空中按J凌空下劈 · Shift/右键闪避</span>
         </div>
       </div>
 
@@ -925,8 +926,9 @@ function buildHumanoid3D(batch, opts) {
     hasDantianOrbs = false,
     scorched = false,
     time = 0,
-    pose = 'idle', // idle | run | slash | charge | dodge
-    posePhase = 0
+    pose = 'idle', // idle | run | slash | charge | dodge | jump | double_jump | plunge
+    posePhase = 0,
+    airHeight = 0
   } = opts;
 
   const sc = isChild ? 0.78 : 1.0;
@@ -979,13 +981,36 @@ function buildHumanoid3D(batch, opts) {
     legL = -0.65; legR = 0.55;
     armL = 0.75; armR = 0.65;
     ribbonSwing = 1.1;
+  } else if (pose === 'jump') {
+    bob = 0.08;
+    torsoLean = 0.16;
+    legL = -0.98; legR = 0.48;
+    armL = -0.82; armR = -0.58; armRSpread = 0.38;
+    weaponPitch = 0.95;
+    ribbonSwing = 1.25;
+  } else if (pose === 'double_jump') {
+    bob = 0.12;
+    torsoLean = 0.28;
+    torsoTwist = posePhase * Math.PI * 2;
+    legL = -1.15; legR = -0.65;
+    armL = -1.05; armR = -0.95; armRSpread = 0.52;
+    weaponPitch = 1.1;
+    ribbonSwing = 1.45;
+  } else if (pose === 'plunge') {
+    bob = 0;
+    torsoLean = 0.40;
+    legL = -0.45; legR = 0.55;
+    armL = -2.0; armR = -2.55; armRSpread = 0.18;
+    weaponPitch = 0.25;
+    ribbonSwing = 1.5;
   }
 
   batch.push();
   batch.scale(sc, sc, sc);
 
-  // Subtle Ground Shadow Disc (flat dark voxel plate)
-  batch.box(0.88, 0.02, 0.88, '#090d16', 0, 0.015, 0);
+  // Ground Shadow stays locked on the floor and shrinks as character jumps higher
+  const shScale = Math.max(0.42, 1 - airHeight * 0.14);
+  batch.box(0.88 * shScale, 0.02, 0.88 * shScale, '#090d16', 0, 0.015 - airHeight / sc, 0);
 
   // Pelvis / Root Bounce
   batch.translate(0, 0.72 + bob, 0);
@@ -1434,6 +1459,10 @@ function playSfx(type) {
     osc.type = 'sawtooth'; osc.frequency.setValueAtTime(type === 'thunder' ? 220 : 120, now); osc.frequency.exponentialRampToValueAtTime(28, now + 0.32);
     gain.gain.setValueAtTime(0.15, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
     osc.start(now); osc.stop(now + 0.34);
+  } else if (type === 'jump') {
+    osc.type = 'sine'; osc.frequency.setValueAtTime(280, now); osc.frequency.exponentialRampToValueAtTime(640, now + 0.12);
+    gain.gain.setValueAtTime(0.09, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.start(now); osc.stop(now + 0.14);
   } else if (type === 'chime') {
     osc.type = 'sine'; osc.frequency.setValueAtTime(523.25, now); osc.frequency.setValueAtTime(659.25, now + 0.08); osc.frequency.setValueAtTime(783.99, now + 0.16);
     gain.gain.setValueAtTime(0.09, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
@@ -1495,6 +1524,7 @@ function cycleCameraMode() {
 const ARENA = {
   player: {
     x: 160, y: 230, vx: 0, vy: 0, yaw: Math.PI / 2,
+    h: 0, vh: 0, jumpCount: 0, jumpSpin: 0, plunging: false,
     hp: 120, maxHp: 120, mp: 60, maxMp: 60,
     atkCd: 0, comboStep: 0, dodgeCd: 0, dodgeTimer: 0, invuln: 0,
     chargeTime: 0, charging: false, moveTarget: null, attackAnim: 0, attackDur: 0.24, scorchedTimer: 0
@@ -1600,6 +1630,7 @@ function enterArena(mode) {
   const st = getPlayerStats();
   ARENA.player.maxHp = st.maxHp; ARENA.player.hp = st.maxHp; ARENA.player.mp = ARENA.player.maxMp;
   ARENA.player.x = mode === 'home' ? 230 : 140; ARENA.player.y = 235; ARENA.player.yaw = Math.PI / 2;
+  ARENA.player.h = 0; ARENA.player.vh = 0; ARENA.player.jumpCount = 0; ARENA.player.jumpSpin = 0; ARENA.player.plunging = false;
   ARENA.player.moveTarget = null;
 
   document.getElementById('arenaOverlay').classList.add('hidden');
@@ -1691,10 +1722,51 @@ function startHomeWave() {
 }
 
 // Combat Actions
+function triggerJump() {
+  if (ARENA.dead || STATE.tab !== 'combat') return;
+  ensureAudio();
+  const p = ARENA.player;
+  if (p.jumpCount >= 2) return;
+  if (p.jumpCount === 0) {
+    p.vh = 11.4;
+    p.jumpCount = 1;
+    p.plunging = false;
+    playSfx('jump');
+    spawnParticles(p.x, p.y, '#e2e8f0', 8, 55);
+  } else {
+    p.vh = 10.4;
+    p.jumpCount = 2;
+    p.jumpSpin = 0.36;
+    p.plunging = false;
+    playSfx('dodge');
+    const elCol = DANTIAN_ELEMS.find(x => x.id === STATE.dantianElem).color;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ARENA.particles.push({
+        x: p.x, y: p.y, h: Math.max(0.2, p.h),
+        vx: Math.cos(a) * 65, vy: Math.sin(a) * 65, vh: 0.4,
+        color: elCol, size: 0.16, ttl: 0.28
+      });
+    }
+    spawnFloat(p.x, p.y, '💨 踏云二段跳!', '#7dd3fc', 13, p.h + 2.1);
+  }
+}
+
 function triggerAttack(isCharged = false) {
   if (ARENA.dead || STATE.tab !== 'combat') return;
   const p = ARENA.player;
   if (p.atkCd > 0 && !isCharged) return;
+  // Mid-air attack triggers Qinggong Plunge Slam!
+  if (p.h > 0.65 && !p.plunging) {
+    p.plunging = true;
+    p.vh = Math.min(p.vh, -17.5);
+    p.atkCd = 0.28;
+    p.attackDur = 0.35;
+    p.attackAnim = 0.35;
+    playSfx('slash');
+    spawnFloat(p.x, p.y, '⚔️ 凌空下劈!', '#fbbf24', 15, p.h + 2.2);
+    return;
+  }
   const w = WEAPONS.find(x => x.id === STATE.selectedWeapon);
   const st = getPlayerStats();
 
@@ -1996,6 +2068,42 @@ function updateArena(rawDt) {
   p.x = Math.max(28, Math.min(612, p.x + p.vx * rawDt));
   p.y = Math.max(108, Math.min(372, p.y + p.vy * rawDt));
 
+  // 3D Vertical Jump & Plunge Physics
+  p.jumpSpin = Math.max(0, p.jumpSpin - rawDt);
+  if (p.h > 0 || p.vh !== 0) {
+    p.h += p.vh * rawDt;
+    p.vh -= 31.0 * rawDt;
+    if (p.h <= 0) {
+      p.h = 0; p.vh = 0; p.jumpCount = 0; p.jumpSpin = 0;
+      if (p.plunging) {
+        p.plunging = false;
+        const w = WEAPONS.find(x => x.id === STATE.selectedWeapon);
+        ARENA.shake = 0.45; ARENA.hitStop = 0.045;
+        playSfx('explode');
+        spawnParticles(p.x, p.y, '#fbbf24', 22, 115);
+        spawnParticles(p.x, p.y, w.color, 14, 85);
+        ARENA.slashes.push({ x: p.x, y: p.y, ang: 0, r: 82, arc: Math.PI * 2, color: '#fbbf24', ttl: 0.22, maxTtl: 0.22, heavy: true });
+        if (STATE.dantianElem === 'fire') checkGasExplosion(p.x, p.y, 95);
+        let hitPlunge = false;
+        for (const e of ARENA.enemies) {
+          const d = Math.hypot(e.x - p.x, e.y - p.y);
+          if (d < 98 + e.r) {
+            hitPlunge = true;
+            const ang = Math.atan2(e.y - p.y, e.x - p.x);
+            damageEnemy(e, w.dmg * st.atkMult * 1.65, true, Math.cos(ang) * 210, Math.sin(ang) * 155);
+            if (e.windup > 0) { e.windup = 0; spawnFloat(e.x, e.y, '破招!', '#fbbf24', 15, 2.5); }
+          }
+        }
+        if (STATE.arena === 'tomb') {
+          for (const ch of ARENA.chests) if (!ch.opened && Math.hypot(ch.x - p.x, ch.y - p.y) < 95) openTombChest(ch);
+        }
+        if (hitPlunge) { addWeaponMastery(1.6); p.mp = Math.min(p.maxMp, p.mp + 10); }
+      } else {
+        spawnParticles(p.x, p.y, '#cbd5e1', 5, 35);
+      }
+    }
+  }
+
   if (STATE.arena === 'tomb') {
     ARENA.tombPressure = Math.min(100, ARENA.tombPressure + rawDt * 1.35);
     if (ARENA.tombPressure >= 100) { triggerPlayerDeath('墓穴灵压爆表，古墓坍塌！'); return; }
@@ -2027,7 +2135,7 @@ function updateArena(rawDt) {
   }
   for (let i = ARENA.hazards.length - 1; i >= 0; i--) {
     const h = ARENA.hazards[i]; h.ttl -= dt;
-    if (h.type === 'gas' && Math.hypot(p.x - h.x, p.y - h.y) < h.r && p.invuln <= 0) p.hp -= 5 * dt;
+    if (h.type === 'gas' && p.h < 0.85 && Math.hypot(p.x - h.x, p.y - h.y) < h.r && p.invuln <= 0) p.hp -= 5 * dt;
     if (h.ttl <= 0) ARENA.hazards.splice(i, 1);
   }
 
@@ -2055,9 +2163,9 @@ function updateArena(rawDt) {
           ARENA.homeCoreHp = Math.max(0, ARENA.homeCoreHp - e.atk * 0.7); ARENA.shake = 0.24;
           spawnFloat(75, 235, `阵心 -${Math.round(e.atk * 0.7)}`, '#ef4444', 14, 2.6);
           if (ARENA.homeCoreHp <= 0) { triggerPlayerDeath('小家园灵脉阵心被攻破！'); return; }
-        } else if (!targetHome && dist < e.r + 36 && p.invuln <= 0) {
+        } else if (!targetHome && dist < e.r + 36 && p.invuln <= 0 && p.h < (e.isBoss ? 1.8 : 1.15)) {
           p.hp = Math.max(0, p.hp - e.atk); p.invuln = 0.45; ARENA.shake = 0.28; playSfx('hit');
-          spawnFloat(p.x, p.y, `-${e.atk}`, '#ef4444', 15, 2.3);
+          spawnFloat(p.x, p.y, `-${e.atk}`, '#ef4444', 15, p.h + 2.3);
           if (p.hp <= 0) { triggerPlayerDeath('气血耗尽，身陨道消……'); return; }
         }
         e.atkCd = e.isBoss ? 1.15 : 1.45;
@@ -2207,13 +2315,16 @@ function renderArena3D(timeSec) {
   const isChild = STATE.activeRole === 'child' && STATE.child;
   const speed = Math.hypot(p.vx, p.vy);
   let pose = 'idle', posePhase = 0;
-  if (p.dodgeTimer > 0) pose = 'dodge';
+  if (p.plunging) pose = 'plunge';
+  else if (p.jumpSpin > 0) { pose = 'double_jump'; posePhase = 1 - p.jumpSpin / 0.36; }
+  else if (p.h > 0.08) pose = 'jump';
+  else if (p.dodgeTimer > 0) pose = 'dodge';
   else if (p.attackAnim > 0) { pose = 'slash'; posePhase = 1 - p.attackAnim / p.attackDur; }
   else if (p.charging && p.chargeTime > 0.12) pose = 'charge';
   else if (speed > 24) pose = 'run';
 
   arenaBatch.push();
-  arenaBatch.translate(px, 0, pz);
+  arenaBatch.translate(px, p.h, pz);
   arenaBatch.rotateY(p.yaw);
   buildHumanoid3D(arenaBatch, {
     isChild,
@@ -2224,7 +2335,8 @@ function renderArena3D(timeSec) {
     scorched: p.scorchedTimer > 0,
     time: timeSec,
     pose,
-    posePhase
+    posePhase,
+    airHeight: p.h
   });
   arenaBatch.pop();
 
@@ -2353,9 +2465,10 @@ const STUDIO_MODELS = [
 const STUDIO_ANIMS = [
   { id: 'idle',   name: '待机呼吸' },
   { id: 'run',    name: '疾跑' },
+  { id: 'jump',   name: '腾空轻功' },
   { id: 'slash',  name: '三段挥斩' },
   { id: 'charge', name: '蓄力重劈' },
-  { id: 'dodge',  name: '灵瞬腾跃' }
+  { id: 'dodge',  name: '灵瞬闪避' }
 ];
 const STUDIO = {
   modelId: 'hero',
@@ -2394,6 +2507,9 @@ function buildStudioTarget(batch, timeSec) {
   const phase = (timeSec * 1.4) % 1;
   if (STUDIO.modelId === 'hero' || STUDIO.modelId === 'child') {
     const isChild = STUDIO.modelId === 'child';
+    const jumpH = STUDIO.animId === 'jump' ? Math.abs(Math.sin(timeSec * 3.2)) * 1.15 : 0;
+    batch.push();
+    batch.translate(0, jumpH, 0);
     buildHumanoid3D(batch, {
       isChild,
       robeColor: isChild ? (STATE.child ? STATE.child.robeColor : '#ec4899') : STATE.heroRobeColor,
@@ -2402,8 +2518,10 @@ function buildStudioTarget(batch, timeSec) {
       hasDantianOrbs: true,
       time: timeSec,
       pose: STUDIO.animId,
-      posePhase: phase
+      posePhase: phase,
+      airHeight: jumpH
     });
+    batch.pop();
   } else {
     buildEnemy3D(batch, STUDIO.modelId, timeSec, 0, STUDIO.animId === 'charge' ? 0.5 : 0, false);
   }
@@ -2422,8 +2540,8 @@ function renderStudio(timeSec, dt) {
   buildStudioTarget(studioBatch, timeSec);
 
   const isTall = STUDIO.modelId === 'tomb_boss';
-  const zDist = STUDIO.zoom * (isTall ? 1.42 : 1.0);
-  const targetY = isTall ? 1.48 : 1.05;
+  const zDist = STUDIO.zoom * (isTall ? 1.42 : (STUDIO.animId === 'jump' ? 1.24 : 1.0));
+  const targetY = isTall ? 1.48 : (STUDIO.animId === 'jump' ? 1.28 : 1.05);
   const eye = [
     Math.sin(STUDIO.yaw) * Math.cos(STUDIO.pitch) * zDist,
     targetY + 0.12 + Math.sin(STUDIO.pitch) * zDist,
@@ -2606,7 +2724,8 @@ window.addEventListener('keydown', (e) => {
   KEYS[e.code] = true;
   if (STATE.tab !== 'combat') return;
   if (e.code === 'KeyJ' && !e.repeat) { ARENA.player.charging = true; ARENA.player.chargeTime = 0; }
-  if (e.code === 'Space' && !e.repeat) triggerDodge();
+  if (e.code === 'Space' && !e.repeat) triggerJump();
+  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) triggerDodge();
   if (e.code === 'KeyK' && !e.repeat) triggerTiangang();
   if (e.code === 'KeyL' && !e.repeat) triggerDisha();
 });

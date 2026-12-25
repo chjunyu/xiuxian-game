@@ -1,0 +1,2217 @@
+// Modular 3D Xianxia Game Controller (data loaded from Role/, plant/, building/, monster/, place/)
+import { loadGameData } from './loader.js';
+import { M4 } from './math3d.js';
+import { MeshBatch, Renderer3D } from './renderer3d.js';
+import { ensureAudio, playSfx, toggleSound as toggleAudioState } from './audio.js';
+import {
+  buildHumanoid3D,
+  buildNpc3D,
+  buildMonster3D,
+  drawPlant3D,
+  drawBuilding3D
+} from './models.js';
+import {
+  STEP_HEIGHT,
+  getVillageGroundY,
+  getTerrainY,
+  getVillageZoneInfo,
+  buildSceneColliders,
+  getSupportY,
+  resolveStaticCollisions3D,
+  resolveCeilingCollision3D,
+  resolveCylinderSeparation,
+  drawCollidersDebug3D
+} from './physics.js';
+
+let DATA = null;
+const W = 640, H = 400;
+const U2M = 0.04;
+const ARENA_SCALE_Z = 0.052;
+const GRAVITY = 31.0;
+
+const CAM_MODES = [
+  { id: 'iso',  label: '2.5D俯斜', dist: 14.5, pitch: 0.56, fov: 0.72 },
+  { id: 'over', label: '低角追身', dist: 9.8,  pitch: 0.34, fov: 0.85 },
+  { id: 'wide', label: '广角俯瞰', dist: 21.0, pitch: 0.84, fov: 0.68 }
+];
+
+const STATE = {
+  tab: 'combat',
+  arena: 'village',
+  activeChar: 'hero',
+  camModeIdx: 0,
+  camYaw: 0,
+  showColliders: false,
+  solarIdx: 0,
+  baguaIdx: 0,
+  qi: 45,
+  stone: 40,
+  intel: 20,
+  breakItems: 0,
+  explored: 1,
+  realm: 0,
+  dantianElem: 'thunder',
+  acupoints: 0,
+  purity: 78,
+  purityCap: 90,
+  heroRobe: '#2563eb',
+  weaponId: 'sword',
+  dishaId: 'fire',
+  mastery: { sword: 18, blade: 12, spear: 10, fan: 15 },
+  mentorJoined: false,
+  partnerAffinity: 30,
+  child: null,
+  achievements: new Set(),
+  quest: { wildClears: 0, tombLoot: 0, homeDefended: 0, dantianOpened: false },
+  village: {
+    talkedChief: false,
+    forgedWeapon: false,
+    rice: 0,
+    herb: 0,
+    ore: 0,
+    potions: 1,
+    boarDefeated: false,
+    meditated: false
+  },
+  selectedRegionId: 'qing',
+  logs: []
+};
+
+const STUDIO = {
+  model: 'hero',
+  anim: 'idle',
+  yaw: 0.55,
+  pitch: 0.28,
+  zoom: 4.6,
+  autoSpin: true,
+  dragging: false,
+  lastX: 0,
+  lastY: 0,
+  time: 0
+};
+
+let combatRenderer, studioRenderer;
+let combatBatch, studioBatch;
+let fxCanvas, fxCtx, mapCanvas, mapCtx;
+let lastVP = M4.identity();
+let lastCamPos = [0, 12, 16];
+let activeColliders = [];
+let villageInteractables = [];
+
+let arenaTime = 0, slowMoTimer = 0, screenShake = 0, flashRed = 0, scorchTimer = 0;
+let buildMode = null, homeWave = 0, homeCoreHp = 100, tombPressure = 0, tombLootBag = [];
+let enemies = [], particles = [], slashes = [], hazards = [], chests = [], structures = [], floatingTexts = [];
+const keys = {};
+
+let player = {
+  x: 320, y: 1340, vx: 0, vy: 0,
+  wy: 0, supportY: 0, h: 0, vh: 0,
+  jumpCount: 0, jumpSpin: 0, plunging: false,
+  facing: Math.PI / 2,
+  hp: 120, maxHp: 120, mp: 60, maxMp: 60,
+  atkCd: 0, comboStep: 0, comboTimer: 0, hitCombo: 0, hitComboTimer: 0,
+  dodgeCd: 0, dodgeTimer: 0, invuln: 0,
+  charging: false, chargeTime: 0,
+  attackAnim: 0, moveTarget: null
+};
+
+// Coordinate conversion between logical (x, y) and 3D world meters (wx, wy, wz)
+function to3D(x, y, h = 0) {
+  if (STATE.arena === 'village') {
+    const wx = (x - 320) * U2M;
+    const wz = (y - 240) * U2M;
+    return [wx, getVillageGroundY(wx, wz) + h, wz];
+  }
+  return [(x - 320) * U2M, h, (y - 240) * ARENA_SCALE_Z];
+}
+
+function from3D(wx, wz) {
+  if (STATE.arena === 'village') {
+    return [wx / U2M + 320, wz / U2M + 240];
+  }
+  return [wx / U2M + 320, wz / ARENA_SCALE_Z + 240];
+}
+
+function projectTo2D(wx, wy, wz) {
+  const p = M4.transformPoint(lastVP, wx, wy, wz);
+  if (p[3] <= 0.1) return null;
+  return {
+    sx: (p[0] * 0.5 + 0.5) * fxCanvas.width,
+    sy: (0.5 - p[1] * 0.5) * fxCanvas.height,
+    depth: p[3]
+  };
+}
+
+function refreshColliders() {
+  activeColliders = buildSceneColliders(STATE.arena, DATA, {
+    villageInteractables,
+    chests,
+    structures,
+    to3D
+  });
+}
+
+function getWeapon(id = STATE.weaponId) {
+  return DATA.weapons.find(w => w.id === id) || DATA.weapons[0];
+}
+
+function getSolar() {
+  return DATA.cultivation.solarTerms[STATE.solarIdx];
+}
+
+function getBagua() {
+  return DATA.cultivation.baguaList[STATE.baguaIdx];
+}
+
+function getDantianElem() {
+  return DATA.cultivation.dantianElems.find(e => e.id === STATE.dantianElem) || DATA.cultivation.dantianElems[0];
+}
+
+function getActiveRoleDef() {
+  return STATE.activeChar === 'child' ? DATA.roles.child : DATA.roles.hero;
+}
+
+function logEvent(msg) {
+  STATE.logs.unshift(`[${new Date().toTimeString().slice(3, 8)}] ${msg}`);
+  if (STATE.logs.length > 26) STATE.logs.pop();
+  const el = document.getElementById('battleLog');
+  if (el) el.innerHTML = STATE.logs.map(l => `<div>${l}</div>`).join('');
+}
+
+function showToast(title, body, accent = 'amber') {
+  const area = document.getElementById('toastArea');
+  if (!area) return;
+  const styles = {
+    amber:   { border: '#f59e0b', title: '#fcd34d' },
+    emerald: { border: '#10b981', title: '#6ee7b7' },
+    rose:    { border: '#f43f5e', title: '#fda4af' },
+    sky:     { border: '#38bdf8', title: '#7dd3fc' }
+  }[accent] || { border: '#f59e0b', title: '#fcd34d' };
+  const div = document.createElement('div');
+  div.className = 'toast-enter rounded-xl px-3 py-2 shadow-2xl text-xs pointer-events-auto';
+  div.style.cssText = `background:#0f172a;border:2px solid ${styles.border};color:#f8fafc;box-shadow:0 12px 28px rgba(0,0,0,0.65);`;
+  div.innerHTML = `<div style="font-weight:700;color:${styles.title};">${title}</div><div style="color:#cbd5e1;margin-top:2px;line-height:1.4;">${body}</div>`;
+  area.appendChild(div);
+  setTimeout(() => { div.style.opacity = '0'; div.style.transition = 'opacity 0.35s'; setTimeout(() => div.remove(), 350); }, 3600);
+}
+
+function unlockAch(id) {
+  if (STATE.achievements.has(id)) return;
+  STATE.achievements.add(id);
+  const ach = DATA.cultivation.achievements.find(a => a.id === id);
+  if (ach) {
+    playSfx('chime');
+    showToast(`🏆 成就解锁：【${ach.name}】`, `「${ach.quote}」`, 'amber');
+    logEvent(`🏆 解锁成就【${ach.name}】`);
+  }
+  updateAllUI();
+}
+
+function spawnText(x, y, text, color = '#ffffff', big = false, h = 1.8) {
+  floatingTexts.push({ x, y, h, text, color, big, life: 0.95, maxLife: 0.95 });
+}
+
+function spawnParticles(x, y, color, count = 10, spd = 110, h = 0.8) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = spd * (0.35 + Math.random() * 0.85);
+    particles.push({
+      x, y, h,
+      vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+      vh: 1.5 + Math.random() * 2.5,
+      color, size: 0.14 + Math.random() * 0.16,
+      life: 0.35 + Math.random() * 0.35, maxLife: 0.7
+    });
+  }
+}
+
+// ==================== VILLAGE INITIALIZATION ====================
+function initVillageWorld() {
+  const v = DATA.places.village;
+  villageInteractables = v.interactables.map(it => ({
+    ...it,
+    mx: it.x,
+    mz: it.z,
+    gathered: false,
+    respawn: 0
+  }));
+}
+
+function spawnVillageMonsters() {
+  enemies = [];
+  for (const m of DATA.places.village.monsters) {
+    const [lx, ly] = from3D(m.x, m.z);
+    spawnEnemy(m.kind, lx, ly);
+  }
+}
+
+function spawnEnemy(kind, x, y) {
+  const def = DATA.monsters[kind];
+  if (!def) return;
+  const [wx, gy, wz] = to3D(x, y, 0);
+  enemies.push({
+    id: Math.random(),
+    kind,
+    name: def.name,
+    x, y, vx: 0, vy: 0,
+    wy: gy,
+    facing: Math.PI / 2,
+    hp: def.hp, maxHp: def.hp,
+    atk: def.atk, spd: def.spd,
+    r: def.r,
+    colRadius: def.colRadius || 0.55,
+    colHeight: def.colHeight || 1.6,
+    metalArmor: def.metalArmor,
+    armorBroken: false,
+    qi: def.qi, stone: def.stone,
+    isBoss: !!def.isBoss,
+    atkCd: 0.8 + Math.random(),
+    windup: 0,
+    hitFlash: 0,
+    seed: Math.random() * 10
+  });
+}
+
+// ==================== ARENA SWITCHING ====================
+function enterArena(mode) {
+  STATE.arena = mode;
+  STATE.explored = Math.min(360, STATE.explored + (mode === 'village' ? 0 : 1));
+  enemies = []; particles = []; slashes = []; hazards = []; chests = []; structures = []; floatingTexts = [];
+  tombPressure = 0; tombLootBag = []; buildMode = null; homeWave = 0; homeCoreHp = 100;
+
+  player.maxHp = STATE.activeChar === 'child' ? 115 : (120 + STATE.realm * 45);
+  player.hp = player.maxHp;
+  player.mp = player.maxMp;
+  player.vx = 0; player.vy = 0;
+  player.vh = 0; player.jumpCount = 0; player.jumpSpin = 0; player.plunging = false;
+  player.moveTarget = null;
+  document.getElementById('arenaOverlay').classList.add('hidden');
+  document.getElementById('tombExtractBtn').classList.add('hidden');
+  document.getElementById('homeBuildBar').classList.add('hidden');
+  document.getElementById('hudExtraBox').classList.add('hidden');
+  document.getElementById('interactPromptBtn').classList.add('hidden');
+  document.getElementById('villageZoneBox').classList.toggle('hidden', mode !== 'village');
+
+  const place = DATA.places[mode];
+
+  if (mode === 'village') {
+    const sp = place.spawn;
+    const [lx, ly] = from3D(sp.x, sp.z);
+    player.x = lx; player.y = ly;
+    player.facing = sp.yaw;
+    STATE.camYaw = 0;
+    if (!villageInteractables.length) initVillageWorld();
+    spawnVillageMonsters();
+    document.getElementById('arenaMetaBadge').textContent = '120m×120m 青云新手村';
+    logEvent('🏡 踏入青云盆地新手村（已启用3D实体防穿模与高低地形机制）！');
+  } else if (mode === 'wild') {
+    player.x = 120; player.y = 240; player.facing = 0;
+    STATE.camYaw = 0;
+    document.getElementById('arenaMetaBadge').textContent = '3D 青州山野 · 实时骨骼战斗';
+    spawnEnemy('wolf', 430, 145);
+    spawnEnemy('wolf', 475, 250);
+    spawnEnemy('wolf', 440, 315);
+    spawnEnemy('wild_boss', 540, 225);
+    for (const hz of place.hazards || []) hazards.push({ ...hz });
+    logEvent('🌲 踏入3D青州山野：按 Space 可轻功跃过矮狼或树桩！');
+  } else if (mode === 'tomb') {
+    player.x = 95; player.y = 235; player.facing = 0;
+    STATE.camYaw = 0;
+    document.getElementById('arenaMetaBadge').textContent = `3D 古修残墓（情报 ${STATE.intel}%）`;
+    document.getElementById('hudExtraBox').classList.remove('hidden');
+    document.getElementById('hudExtraLabel').textContent = '墓穴灵压';
+    for (const hz of place.hazards || []) hazards.push({ ...hz });
+    for (const ch of place.chests || []) {
+      if (!ch.secret || STATE.intel >= 100) chests.push({ ...ch, opened: false });
+    }
+    for (const m of place.monsters || []) spawnEnemy(m.kind, m.x, m.y);
+    logEvent('🪦 进入3D青州古修残墓！石棺为3D实体，可跳上石棺高位制敌！');
+  } else if (mode === 'home') {
+    player.x = 160; player.y = 235; player.facing = 0;
+    STATE.camYaw = 0;
+    document.getElementById('arenaMetaBadge').textContent = '3D 凡乡小家园 · 塔防布阵';
+    document.getElementById('homeBuildBar').classList.remove('hidden');
+    document.getElementById('hudExtraBox').classList.remove('hidden');
+    document.getElementById('hudExtraLabel').textContent = '家园灵脉核心';
+    for (const s of place.initialStructures || []) {
+      structures.push({ ...s, cd: 0 });
+    }
+    selectBuild('tower');
+    logEvent('🏯 返回3D凡乡小家园！塔楼与阵心均有实体碰撞，可借轻功跃顶！');
+  }
+
+  // Initialize exact 3D elevation & colliders
+  refreshColliders();
+  const [pwx, , pwz] = to3D(player.x, player.y, 0);
+  const roleDef = getActiveRoleDef();
+  player.supportY = getSupportY(pwx, pwz, getTerrainY(mode, pwx, pwz), roleDef.radius, getTerrainY(mode, pwx, pwz), activeColliders);
+  player.wy = player.supportY;
+  player.h = 0;
+
+  document.querySelectorAll('.arena-btn').forEach(btn => {
+    const active = btn.id === `mode-${mode}`;
+    btn.className = active
+      ? 'arena-btn px-2 py-1 rounded-md font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]'
+      : 'arena-btn px-2 py-1 rounded-md font-semibold bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]';
+  });
+  updateAllUI();
+}
+
+// ==================== VILLAGE INTERACTIONS & QUEST LOOP ====================
+function getNearestVillageInteractable() {
+  if (STATE.arena !== 'village') return null;
+  const [px, , pz] = to3D(player.x, player.y, 0);
+  let best = null, bestD = 3.9;
+  for (const it of villageInteractables) {
+    if (it.gathered) continue;
+    const d = Math.hypot(it.mx - px, it.mz - pz);
+    if (d < bestD) { bestD = d; best = it; }
+  }
+  return best;
+}
+
+function triggerInteract() {
+  ensureAudio();
+  if (STATE.arena !== 'village') {
+    showToast('提示', '交互与采集 [F] 适用于「🏡 新手村」的NPC、灵谷、草药、铁矿与传送阵。', 'sky');
+    return;
+  }
+  const it = getNearestVillageInteractable();
+  if (!it) {
+    showToast('附近无可交互目标', '靠近古树村长、药师、老铁匠、打坐蒲团或发光采集点后再按 [F]，也可点右侧「🧭 引导寻路」。', 'sky');
+    return;
+  }
+
+  if (it.kind === 'npc' && it.role === 'chief') {
+    playSfx('chime');
+    if (!STATE.village.talkedChief) {
+      STATE.village.talkedChief = true;
+      STATE.stone += 15;
+      STATE.qi += 20;
+      unlockAch('a1');
+      showToast('👴 村长 · 主线接取', '「少年，村西稻田与西北迷雾林妖气躁动，东北矿山有灵铁。先去采点灵谷/草药、找铁匠锻一把趁手兵器，再除掉森林深处的狂暴野猪王！」（获赠15灵石+20灵气）', 'amber');
+      logEvent('👴 与古树下村长对话：解锁新手村主线与【1.开路】！');
+    } else if (!STATE.village.boarDefeated) {
+      showToast('👴 村长指引', '「西南稻田采灵谷，药师处炼丹，东北矿山挖铁矿给铁匠升级武器，再去西北迷雾林深处讨伐狂暴野猪王！」', 'sky');
+    } else {
+      showToast('👴 村长赞许', '「干得好！北山石阶已畅通无阻，前往最北端破旧道观的仙门传送阵，开启青州历练吧！」', 'emerald');
+    }
+  } else if (it.kind === 'cushion') {
+    playSfx('chime');
+    STATE.village.meditated = true;
+    player.hp = player.maxHp;
+    player.mp = player.maxMp;
+    STATE.qi += 18;
+    spawnText(player.x, player.y, '打坐吐纳 +18灵气', '#38bdf8', true);
+    showToast('🧘 小屋打坐吐纳', '气血与丹田灵力已完全恢复，并汲取了 +18 点天地灵气！', 'sky');
+  } else if (it.kind === 'npc' && it.role === 'herbalist') {
+    if (STATE.village.rice >= 1 || STATE.village.herb >= 1) {
+      playSfx('chime');
+      if (STATE.village.herb >= 1) STATE.village.herb -= 1;
+      else STATE.village.rice -= 1;
+      STATE.village.potions += 2;
+      STATE.qi += 15;
+      showToast('🌿 药师炼丹成功', '消耗 1 份草药/灵谷，炼成【回血丹 ×2】（战斗中按 H 键回血），并领悟 +15 灵气！', 'emerald');
+      logEvent('🌿 药师摊位炼成回血丹 ×2！');
+    } else {
+      showToast('🌿 药师摊位', '「给我带 1 份西南稻田的【发光灵谷】或森林里的【灵雾草药】，我帮你炼制回血丹！」', 'sky');
+    }
+  } else if (it.kind === 'npc' && it.role === 'smith') {
+    if (!STATE.village.forgedWeapon) {
+      if (STATE.village.ore >= 2) {
+        playSfx('crit');
+        STATE.village.ore -= 2;
+        STATE.village.forgedWeapon = true;
+        STATE.mastery[STATE.weaponId] = Math.min(90, STATE.mastery[STATE.weaponId] + 15);
+        showToast('🔨 铁匠铺 · 武器淬火升级！', `消耗 2 份铁矿，老铁匠将【${getWeapon().name}】淬炼至精良，熟练度 +15、伤害永久 +25%！`, 'amber');
+        logEvent('🔨 老铁匠锻造武器成功：全兵器伤害 +25%！');
+      } else {
+        showToast('🔨 老铁匠', `「去东北露天矿山挖 2 块【露天铁矿】给我（当前 ${STATE.village.ore}/2），我免费帮你锻造第一把修仙精兵！」`, 'amber');
+      }
+    } else {
+      playSfx('slash');
+      STATE.mastery[STATE.weaponId] = Math.min(90, STATE.mastery[STATE.weaponId] + 4);
+      showToast('🔨 铁匠磨锋', '老铁匠帮你打磨了刃口，当前兵器熟练度 +4！', 'sky');
+    }
+  } else if (it.kind === 'portal') {
+    playSfx('chime');
+    if (STATE.village.boarDefeated) {
+      showToast('🌀 北山仙门传送阵启动！', '你踏过新手村试炼，正传送前往「🌲 青州山野」开启更广阔的修仙世界！', 'emerald');
+      logEvent('🌀 通过北山破旧道观传送阵，离开新手村进入青州山野！');
+      setTimeout(() => enterArena('wild'), 500);
+    } else {
+      showToast('🌀 北山仙门传送阵（未完全激活）', '建议先讨伐西北迷雾森林的「狂暴野猪王」后再离村；也可直接点上方「🌲 青州山野」随时出发。', 'amber');
+    }
+  } else if (it.kind === 'rice' || it.kind === 'herb' || it.kind === 'ore') {
+    playSfx('chime');
+    it.gathered = true;
+    it.respawn = 24;
+    if (it.kind === 'rice') {
+      STATE.village.rice++; STATE.qi += 8;
+      spawnText(player.x, player.y, '🌾 采集灵谷 +1', '#fde047', true);
+      logEvent(`🌾 采集了西南梯田的【发光灵谷】（背包 ${STATE.village.rice}）`);
+    } else if (it.kind === 'herb') {
+      STATE.village.herb++; STATE.qi += 12;
+      spawnText(player.x, player.y, '🌿 采集灵草 +1', '#4ade80', true);
+      logEvent(`🌿 采集了迷雾森林的【灵雾草药】（背包 ${STATE.village.herb}）`);
+    } else {
+      STATE.village.ore++; STATE.stone += 8;
+      spawnText(player.x, player.y, '⛏️ 开采铁矿 +1', '#4EE2EC', true);
+      logEvent(`⛏️ 在东北露天矿山开采【铁矿石】（背包 ${STATE.village.ore}）`);
+      refreshColliders(); // Ore block vanishes when mined!
+    }
+  }
+  updateAllUI();
+}
+
+function useHealPotion() {
+  if (STATE.village.potions <= 0) {
+    showToast('无回血丹', '去新手村药师摊位用灵谷或草药炼制回血丹！', 'rose');
+    return;
+  }
+  STATE.village.potions--;
+  player.hp = Math.min(player.maxHp, player.hp + 60);
+  playSfx('chime');
+  spawnParticles(player.x, player.y, '#4ade80', 14, 100, player.wy + 0.8);
+  spawnText(player.x, player.y, '💊 +60 气血', '#4ade80', true, player.wy + 2.0);
+  updateAllUI();
+}
+
+function guideToVillageObjective() {
+  if (STATE.arena !== 'village') enterArena('village');
+  let target = null, label = '';
+  if (!STATE.village.talkedChief) {
+    target = { mx: 0, mz: 5.5 }; label = '古树广场 · 村长';
+  } else if (!STATE.village.forgedWeapon && STATE.village.ore < 2) {
+    const o = villageInteractables.find(i => i.kind === 'ore' && !i.gathered);
+    target = o ? { mx: o.mx, mz: o.mz + 1.8 } : { mx: 29, mz: -8 }; label = '东北露天矿山 · 挖铁矿';
+  } else if (!STATE.village.forgedWeapon) {
+    target = { mx: 22.5, mz: 19.5 }; label = '东南铁匠铺 · 锻造升级兵器';
+  } else if (!STATE.village.boarDefeated) {
+    target = { mx: -38, mz: -36 }; label = '西北迷雾森林 · 狂暴野猪王';
+  } else {
+    target = { mx: 0, mz: -42.5 }; label = '北山破旧道观 · 仙门传送阵';
+  }
+  const [lx, ly] = from3D(target.mx, target.mz);
+  player.moveTarget = { x: lx, y: ly };
+  showToast('🧭 自动寻路已开启', `正前往：【${label}】（途中遇到墙体/树木会自动阻挡，按 WASD 或 Space 可轻功越障）`, 'sky');
+}
+
+// ==================== COMBAT & JUMPING ACTIONS ====================
+function triggerJump() {
+  ensureAudio();
+  if (player.hp <= 0) return;
+  if (player.jumpCount < 2) {
+    const isDouble = player.jumpCount === 1;
+    player.vh = isDouble ? 11.4 : 11.8;
+    player.jumpCount++;
+    player.plunging = false;
+    if (isDouble) {
+      player.jumpSpin = 0.36;
+      const [px, , pz] = to3D(player.x, player.y, 0);
+      spawnParticles(player.x, player.y, '#38bdf8', 14, 125, player.wy);
+      spawnText(player.x, player.y, '踏云二段跳!', '#7dd3fc', true, player.wy + 1.8);
+      if (player.vx || player.vy) {
+        player.vx += Math.cos(player.facing) * 75;
+        player.vy += Math.sin(player.facing) * 75;
+      }
+      void px; void pz;
+    } else {
+      spawnParticles(player.x, player.y, '#e2e8f0', 8, 85, player.wy + 0.1);
+    }
+    playSfx('jump');
+  }
+}
+
+function triggerAttack(isCharged = false) {
+  ensureAudio();
+  if (player.hp <= 0 || player.atkCd > 0) return;
+  if (player.h > 0.45 && !player.plunging) {
+    player.plunging = true;
+    player.vh = -21.5;
+    player.attackAnim = 0.25;
+    playSfx('slash');
+    spawnText(player.x, player.y, '凌空下劈!', '#facc15', true, player.wy + 1.8);
+    return;
+  }
+
+  const w = getWeapon();
+  const mastery = STATE.mastery[w.id] || 10;
+  const stageMult = mastery >= 90 ? 1.55 : mastery >= 60 ? 1.32 : mastery >= 30 ? 1.15 : 1.0;
+  const forgeMult = STATE.village.forgedWeapon ? 1.25 : 1.0;
+  const childMult = STATE.activeChar === 'child' ? 1.12 : 1.0;
+  const baguaAtk = getBagua().atk / 80;
+
+  player.atkCd = isCharged ? w.cd * 1.4 : w.cd;
+  player.attackAnim = 0.24;
+  player.comboStep = (player.comboStep % 3) + 1;
+  player.comboTimer = 1.1;
+
+  const range = isCharged ? w.range * 1.35 : w.range;
+  const arc = isCharged ? Math.PI * 1.65 : w.arc;
+  const dmgBase = w.dmg * stageMult * forgeMult * childMult * baguaAtk * (isCharged ? 2.1 : (player.comboStep === 3 ? 1.45 : 1.0));
+
+  slashes.push({
+    x: player.x, y: player.y, h: player.wy + 0.85,
+    angle: player.facing,
+    range, arc,
+    color: isCharged ? '#facc15' : w.color,
+    life: 0.20, maxLife: 0.20
+  });
+  playSfx(isCharged ? 'crit' : 'slash');
+
+  let hitAny = false;
+  for (const e of enemies) {
+    const dx = e.x - player.x, dy = e.y - player.y;
+    const dist = Math.hypot(dx, dy);
+    const heightDiff = Math.abs((e.wy || 0) - player.wy);
+    if (dist <= range + e.r && heightDiff <= 2.4) {
+      const ang = Math.atan2(dy, dx);
+      let diff = Math.abs(ang - player.facing);
+      if (diff > Math.PI) diff = Math.PI * 2 - diff;
+      if (diff <= arc * 0.55 || dist < 34) {
+        hitAny = true;
+        const crit = Math.random() < (STATE.activeChar === 'child' ? 0.28 : 0.16);
+        let finalDmg = Math.round(dmgBase * (crit ? 1.65 : 1.0));
+        if (e.metalArmor && !e.armorBroken) finalDmg = Math.round(finalDmg * 0.55);
+        damageEnemy(e, finalDmg, crit, Math.cos(ang) * w.kb, Math.sin(ang) * w.kb);
+      }
+    }
+  }
+  if (hitAny) {
+    gainMastery(w.id, isCharged ? 1.8 : 0.9);
+    player.mp = Math.min(player.maxMp, player.mp + 4);
+    screenShake = Math.max(screenShake, isCharged ? 8 : 3.5);
+  }
+}
+
+function gainMastery(wid, amt) {
+  const mult = STATE.mentorJoined ? 1.35 : 1.0;
+  const cur = STATE.mastery[wid];
+  if (cur >= 90) return;
+  const next = Math.min(90, +(cur + amt * mult).toFixed(1));
+  STATE.mastery[wid] = next;
+  if (cur < 90 && next >= 90) {
+    showToast('⚡ 触及天道90上限！', `【${getWeapon(wid).name}】熟练度已达 90/90！天道忌满，前往丹田面板尝试破限。`, 'amber');
+  }
+}
+
+function triggerDodge() {
+  ensureAudio();
+  if (player.hp <= 0 || player.dodgeCd > 0) return;
+  player.dodgeCd = 0.72;
+  player.dodgeTimer = 0.22;
+  player.invuln = 0.36;
+  const spd = STATE.activeChar === 'child' ? 460 : 390;
+  player.vx = Math.cos(player.facing) * spd;
+  player.vy = Math.sin(player.facing) * spd;
+  spawnParticles(player.x, player.y, '#38bdf8', 10, 95, player.wy + 0.6);
+
+  const perfect = enemies.some(e => e.windup > 0 && Math.hypot(e.x - player.x, e.y - player.y) < 115);
+  if (perfect) {
+    slowMoTimer = 1.1;
+    player.mp = Math.min(player.maxMp, player.mp + 18);
+    playSfx('dodge');
+    spawnText(player.x, player.y, '灵瞬·时间凝滞!', '#38bdf8', true, player.wy + 2.2);
+    logEvent('⚡ 触发【灵瞬】完美闪避！时间缓流 +18 灵力');
+  } else {
+    playSfx('slash');
+  }
+}
+
+function triggerTiangang() {
+  ensureAudio();
+  if (player.hp <= 0) return;
+  if (player.mp < 24) { showToast('灵力不足', '天罡绝学需消耗 24 点丹田灵力。', 'rose'); return; }
+  player.mp -= 24;
+  const elem = getDantianElem();
+  const solar = getSolar();
+  const bonus = solar.bonusElem === elem.id ? solar.mult : 1.0;
+  const dmg = Math.round((56 + STATE.realm * 22 + STATE.acupoints * 0.14) * bonus);
+  playSfx('thunder');
+  screenShake = 11;
+  slashes.push({ x: player.x, y: player.y, h: player.wy + 0.9, angle: 0, range: 135, arc: Math.PI * 2, color: elem.color, life: 0.34, maxLife: 0.34 });
+  spawnParticles(player.x, player.y, elem.color, 26, 210, player.wy + 1.0);
+  spawnText(player.x, player.y, `${elem.skill}${bonus > 1 ? ' [节气增幅!]' : ''}`, elem.color, true, player.wy + 2.3);
+
+  for (const e of [...enemies]) {
+    if (Math.hypot(e.x - player.x, e.y - player.y) <= 145) {
+      damageEnemy(e, dmg, bonus > 1, (e.x - player.x) * 2.1, (e.y - player.y) * 2.1);
+    }
+  }
+  if (elem.id === 'fire') checkGasExplosion(player.x, player.y, 140);
+  if (elem.id === 'thunder') checkWaterChain(player.x, player.y, 145, dmg);
+  if (elem.id === 'wood') {
+    player.hp = Math.min(player.maxHp, player.hp + 34);
+    spawnText(player.x, player.y, '+34 回春', '#4ade80', false, player.wy + 2.6);
+  }
+}
+
+function triggerDisha() {
+  ensureAudio();
+  if (player.hp <= 0) return;
+  const sp = DATA.cultivation.dishaSpells.find(s => s.id === STATE.dishaId);
+  if (!sp) return;
+  if (player.mp < sp.mp) { showToast('灵力不足', `${sp.name} 需 ${sp.mp} 点灵力。`, 'rose'); return; }
+  player.mp -= sp.mp;
+  const tx = player.x + Math.cos(player.facing) * 92;
+  const ty = player.y + Math.sin(player.facing) * 92;
+
+  if (sp.id === 'fire') {
+    playSfx('explode');
+    spawnParticles(tx, ty, '#fb923c', 18, 130, player.wy + 0.7);
+    const boom = checkGasExplosion(tx, ty, 82);
+    for (const e of [...enemies]) {
+      if (Math.hypot(e.x - tx, e.y - ty) < 76) damageEnemy(e, 28, false, 0, 0);
+    }
+    if (!boom) spawnText(tx, ty, '🔥 离火焚地', '#fb923c', false, player.wy + 1.8);
+  } else if (sp.id === 'water') {
+    playSfx('chime');
+    hazards.push({ type: 'water', x: tx, y: ty, r: 48, ttl: 16 });
+    spawnParticles(tx, ty, '#22d3ee', 14, 80, player.wy + 0.4);
+    spawnText(tx, ty, '💧 润地导电区', '#22d3ee', false, player.wy + 1.6);
+  } else if (sp.id === 'acid') {
+    playSfx('hit');
+    spawnParticles(tx, ty, '#4ade80', 18, 120, player.wy + 0.7);
+    let broke = 0;
+    for (const e of [...enemies]) {
+      if (Math.hypot(e.x - tx, e.y - ty) < 88) {
+        if (e.metalArmor && !e.armorBroken) { e.armorBroken = true; broke++; }
+        damageEnemy(e, 22, false, 0, 0);
+      }
+    }
+    spawnText(tx, ty, broke > 0 ? '🧪 氧化破甲成功!' : '🧪 毒酸腐蚀', '#4ade80', broke > 0, player.wy + 1.8);
+    if (broke > 0) logEvent('🧪 理化生反应：毒酸氧化青铜甲，破甲 -45% 防御！');
+  } else if (sp.id === 'thunder') {
+    playSfx('thunder');
+    const bonus = getSolar().bonusElem === 'thunder' ? getSolar().mult : 1.0;
+    const base = Math.round(34 * bonus);
+    spawnParticles(tx, ty, '#60a5fa', 16, 150, player.wy + 1.0);
+    const chained = checkWaterChain(tx, ty, 92, base);
+    if (!chained) {
+      for (const e of [...enemies]) {
+        if (Math.hypot(e.x - tx, e.y - ty) < 78) damageEnemy(e, base, false, 0, 0);
+      }
+      spawnText(tx, ty, '⚡ 掌心雷', '#60a5fa', false, player.wy + 1.8);
+    }
+  }
+}
+
+function checkGasExplosion(x, y, rad) {
+  let triggered = false;
+  for (let i = hazards.length - 1; i >= 0; i--) {
+    const hz = hazards[i];
+    if (hz.type === 'gas' && Math.hypot(hz.x - x, hz.y - y) <= rad + hz.r) {
+      triggered = true;
+      hazards.splice(i, 1);
+      playSfx('explode');
+      screenShake = 14;
+      spawnParticles(hz.x, hz.y, '#f97316', 32, 240, 1.0);
+      spawnText(hz.x, hz.y, '💥 沼气化学爆燃!', '#fb923c', true, 2.2);
+      logEvent('🔥 理化生反应：火诀引爆古墓沼气(CH₄)，造成大范围爆燃清场！');
+      for (const e of [...enemies]) {
+        if (Math.hypot(e.x - hz.x, e.y - hz.y) <= hz.r + 72) damageEnemy(e, 98, true, (e.x - hz.x) * 3, (e.y - hz.y) * 3);
+      }
+    }
+  }
+  return triggered;
+}
+
+function checkWaterChain(x, y, rad, baseDmg) {
+  const pool = hazards.find(h => h.type === 'water' && Math.hypot(h.x - x, h.y - y) <= rad + h.r);
+  if (!pool) return false;
+  const dmg = Math.round(baseDmg * 2.2);
+  screenShake = 10;
+  spawnParticles(pool.x, pool.y, '#38bdf8', 26, 200, 0.8);
+  spawnText(pool.x, pool.y, `⚡ 2.2×导电连锁 ${dmg}!`, '#38bdf8', true, 2.1);
+  logEvent(`⚡ 物理导电连锁：雷诀命中水洼，触发 2.2× 群体连锁伤害(${dmg})！`);
+  for (const e of [...enemies]) {
+    if (Math.hypot(e.x - pool.x, e.y - pool.y) <= pool.r + 90) damageEnemy(e, dmg, true, 0, 0);
+  }
+  return true;
+}
+
+function damageEnemy(e, dmg, isCrit, kbx, kby) {
+  e.hp -= dmg;
+  e.hitFlash = 0.16;
+  e.vx += kbx;
+  e.vy += kby;
+  player.hitCombo++;
+  player.hitComboTimer = 2.6;
+  playSfx(isCrit ? 'crit' : 'hit');
+  spawnParticles(e.x, e.y, isCrit ? '#facc15' : '#f87171', isCrit ? 12 : 6, 130, (e.wy || 0) + 0.9);
+  spawnText(e.x, e.y, isCrit ? `暴击 ${dmg}!` : `${dmg}`, isCrit ? '#facc15' : '#ffffff', isCrit, (e.wy || 0) + 1.8);
+
+  if (e.hp <= 0) {
+    const idx = enemies.indexOf(e);
+    if (idx >= 0) enemies.splice(idx, 1);
+    STATE.qi += e.qi;
+    STATE.stone += e.stone;
+    if (STATE.activeChar === 'child' && STATE.child) {
+      STATE.child.exp += e.isBoss ? 40 : 18;
+      STATE.child.loot += e.isBoss ? 2 : 1;
+    }
+    spawnParticles(e.x, e.y, '#fbbf24', 20, 170, (e.wy || 0) + 0.8);
+    logEvent(`⚔️ 斩杀【${e.name}】，得 ${e.qi} 灵气、${e.stone} 灵石`);
+
+    if (e.kind === 'boar_boss') {
+      STATE.village.boarDefeated = true;
+      STATE.breakItems++;
+      playSfx('chime');
+      showToast('🐗 讨伐狂暴野猪王成功！', '西北迷雾森林危机解除！获赠【破限残痕 ×1】，北山仙门传送阵已完全激活！', 'amber');
+      logEvent('🐗 斩杀新手村首领【狂暴野猪王】，北山仙门已开启！');
+    } else if (e.isBoss && STATE.arena === 'wild') {
+      STATE.quest.wildClears++;
+      STATE.intel = Math.min(100, STATE.intel + 20);
+      unlockAch('a1');
+      showToast('🎉 青州山野大捷！', '斩杀山魈妖将，截获【古墓残图情报 +20%】！', 'emerald');
+    } else if (e.isBoss && STATE.arena === 'tomb') {
+      tombLootBag.push({ name: '古修破限残痕', type: 'break' });
+      document.getElementById('tombExtractBtn').classList.remove('hidden');
+      showToast('👑 斩杀千年古修尸王！', '掉落【破限残痕】，快点击右上角「摸金撤离」带走战利品！', 'amber');
+    }
+    updateAllUI();
+  }
+}
+
+function handlePlayerDeath() {
+  const ov = document.getElementById('arenaOverlay');
+  ov.classList.remove('hidden');
+  const actions = document.getElementById('overlayActions');
+  if (STATE.activeChar === 'hero' && !STATE.child) {
+    unlockAch('h_return');
+    document.getElementById('overlayTitle').textContent = '身陨道消 · 【反哺天地】';
+    document.getElementById('overlayDesc').textContent = '此身无道侣无子嗣，一身修为化作灵雨反哺青州天地……（已解锁隐藏成就【反哺天地】）';
+    actions.innerHTML = `<button onclick="enterArena(STATE.arena)" class="px-3 py-1.5 rounded-lg bg-amber-500 text-black font-bold text-xs">重聚魂魄再战</button>`;
+  } else {
+    document.getElementById('overlayTitle').textContent = '重伤退阵';
+    document.getElementById('overlayDesc').textContent = STATE.arena === 'tomb' ? '墓穴灵压反噬，未撤离宝物遗落墓中。' : '暂退休整，调整兵器与理化生法则后再战！';
+    actions.innerHTML = `<button onclick="enterArena(STATE.arena)" class="px-3 py-1.5 rounded-lg bg-sky-500 text-white font-bold text-xs">重整旗鼓</button>`;
+  }
+}
+
+// ==================== HOMESTEAD & TOMB HELPERS ====================
+function selectBuild(type) {
+  buildMode = type;
+  document.querySelectorAll('.bld-btn').forEach(b => b.classList.remove('ring-2', 'ring-amber-300'));
+  const el = document.getElementById(type ? `bld-${type}` : 'bld-none');
+  if (el) el.classList.add('ring-2', 'ring-amber-300');
+}
+
+function startHomeWave() {
+  if (STATE.arena !== 'home') return;
+  homeWave++;
+  playSfx('thunder');
+  logEvent(`🔥 家园保卫战 · 第 ${homeWave} 波山野妖潮来袭！`);
+  const count = 2 + homeWave * 2;
+  for (let i = 0; i < count; i++) {
+    spawnEnemy(i % 3 === 0 ? 'bronze' : 'wolf', 590 + Math.random() * 35, 85 + Math.random() * 265);
+  }
+}
+
+function extractTomb() {
+  if (STATE.arena !== 'tomb') return;
+  let breaks = 0, stones = 0, qis = 0;
+  for (const item of tombLootBag) {
+    if (item.type === 'break') breaks++;
+    else if (item.type === 'stone') stones += item.val;
+    else qis += item.val;
+  }
+  STATE.breakItems += breaks;
+  STATE.stone += stones;
+  STATE.qi += qis;
+  STATE.quest.tombLoot += tombLootBag.length;
+  playSfx('chime');
+  showToast('💰 摸金撤离成功！', `安全带回：破限残痕 ×${breaks}、灵石 +${stones}、灵气 +${qis}！`, 'amber');
+  logEvent(`💰 古墓撤离成功：破限残痕 +${breaks}，灵石 +${stones}`);
+  enterArena('village');
+}
+
+// ==================== MAIN SIMULATION TICK (WITH 3D COLLISION & ELEVATION) ====================
+function updateArena(rawDt) {
+  if (STATE.tab !== 'combat') return;
+  arenaTime += rawDt;
+  if (slowMoTimer > 0) slowMoTimer = Math.max(0, slowMoTimer - rawDt);
+  if (screenShake > 0) screenShake = Math.max(0, screenShake - rawDt * 24);
+  if (flashRed > 0) flashRed = Math.max(0, flashRed - rawDt * 2.5);
+  if (scorchTimer > 0) scorchTimer = Math.max(0, scorchTimer - rawDt);
+  const dt = slowMoTimer > 0 ? rawDt * 0.34 : rawDt;
+
+  if (keys['q']) STATE.camYaw -= rawDt * 1.45;
+  if (keys['e']) STATE.camYaw += rawDt * 1.45;
+
+  if (STATE.arena === 'village') {
+    let anyRespawn = false;
+    for (const it of villageInteractables) {
+      if (it.gathered && it.respawn > 0) {
+        it.respawn -= rawDt;
+        if (it.respawn <= 0) { it.gathered = false; if (it.kind === 'ore') anyRespawn = true; }
+      }
+    }
+    if (anyRespawn) refreshColliders();
+  }
+
+  if (player.hp > 0) {
+    player.atkCd = Math.max(0, player.atkCd - rawDt);
+    player.dodgeCd = Math.max(0, player.dodgeCd - rawDt);
+    player.dodgeTimer = Math.max(0, player.dodgeTimer - rawDt);
+    player.invuln = Math.max(0, player.invuln - rawDt);
+    player.attackAnim = Math.max(0, player.attackAnim - rawDt);
+    player.jumpSpin = Math.max(0, player.jumpSpin - rawDt);
+    player.mp = Math.min(player.maxMp, player.mp + rawDt * (getBagua().spi / 14));
+    if (player.comboTimer > 0) { player.comboTimer -= rawDt; if (player.comboTimer <= 0) player.comboStep = 0; }
+    if (player.hitComboTimer > 0) { player.hitComboTimer -= rawDt; if (player.hitComboTimer <= 0) player.hitCombo = 0; }
+
+    // Input direction aligned with current camera yaw
+    let ix = 0, iy = 0;
+    if (keys['w'] || keys['arrowup']) iy -= 1;
+    if (keys['s'] || keys['arrowdown']) iy += 1;
+    if (keys['a'] || keys['arrowleft']) ix -= 1;
+    if (keys['d'] || keys['arrowright']) ix += 1;
+
+    if (ix || iy) {
+      const cy = Math.cos(STATE.camYaw), sy = Math.sin(STATE.camYaw);
+      const rx = ix * cy - iy * sy;
+      const ry = ix * sy + iy * cy;
+      ix = rx; iy = ry;
+      player.moveTarget = null;
+    } else if (player.moveTarget) {
+      const dx = player.moveTarget.x - player.x, dy = player.moveTarget.y - player.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 10) { ix = dx / d; iy = dy / d; }
+      else player.moveTarget = null;
+    }
+
+    const baseSpd = (STATE.arena === 'village' ? 195 : 172) * (STATE.activeChar === 'child' ? 1.18 : 1.0) * (getBagua().spd / 80);
+    if (player.dodgeTimer <= 0) {
+      if (ix || iy) {
+        const len = Math.hypot(ix, iy) || 1;
+        player.vx = (ix / len) * baseSpd;
+        player.vy = (iy / len) * baseSpd;
+        player.facing = Math.atan2(iy, ix);
+      } else {
+        player.vx *= 0.72;
+        player.vy *= 0.72;
+      }
+    }
+
+    // 1) Candidate horizontal displacement -> world meters
+    const roleDef = getActiveRoleDef();
+    const pRadius = roleDef.radius;
+    const pHeight = roleDef.height;
+
+    let candX = player.x + player.vx * rawDt;
+    let candY = player.y + player.vy * rawDt;
+
+    if (STATE.arena === 'village') {
+      const b = DATA.places.village.bounds;
+      const [minLX, minLY] = from3D(b.minX, b.minZ);
+      const [maxLX, maxLY] = from3D(b.maxX, b.maxZ);
+      candX = Math.max(minLX, Math.min(maxLX, candX));
+      candY = Math.max(minLY, Math.min(maxLY, candY));
+    } else {
+      candX = Math.max(26, Math.min(W - 26, candX));
+      candY = Math.max(60, Math.min(H - 22, candY));
+    }
+
+    let [pwx, , pwz] = to3D(candX, candY, 0);
+
+    // 2) Static 3D AABB collision resolution (houses, trunks, pillars, fences, coffins, furnaces...)
+    const colRes = resolveStaticCollisions3D(pwx, pwz, player.wy, pRadius, pHeight, activeColliders);
+    pwx = colRes.wx;
+    pwz = colRes.wz;
+    if (colRes.hitWall && player.moveTarget && !ix && !iy) {
+      // Gently let slide happen; only cancel if blocked head-on with negligible movement
+    }
+
+    // 3) Dynamic 3D Cylinder Separation vs Village NPCs (NPCs are solid, never clip!)
+    if (STATE.arena === 'village') {
+      for (const it of villageInteractables) {
+        if (it.kind !== 'npc') continue;
+        const npcDef = DATA.roles.npcs[it.role];
+        const ny = getTerrainY('village', it.mx, it.mz);
+        const sep = resolveCylinderSeparation(
+          pwx, pwz, player.wy, pRadius, pHeight,
+          it.mx, it.mz, ny, npcDef.radius, npcDef.height,
+          1.0
+        );
+        if (sep) { pwx = sep.ax; pwz = sep.az; }
+      }
+    }
+
+    // 4) Compute 3D walkable support surface (terrain OR top of solid roof/fence/coffin/ore)
+    const baseTerrainY = getTerrainY(STATE.arena, pwx, pwz);
+    const supportY = getSupportY(pwx, pwz, player.wy, pRadius, baseTerrainY, activeColliders);
+    player.supportY = supportY;
+
+    // 5) Vertical height & gravity & step-up & ceiling clearance
+    if (player.wy > supportY + 0.01 || player.vh !== 0) {
+      player.wy += player.vh * rawDt;
+      player.vh -= GRAVITY * rawDt;
+
+      // Ceiling collision (Paifang lintel / Pavilion roof)
+      const ceil = resolveCeilingCollision3D(pwx, pwz, player.wy, player.vh, pRadius, pHeight, activeColliders);
+      player.wy = ceil.footY;
+      player.vh = ceil.vh;
+
+      if (player.wy <= supportY) {
+        const wasPlunging = player.plunging;
+        const landingImpact = Math.abs(player.vh);
+        player.wy = supportY;
+        player.vh = 0;
+        player.jumpCount = 0;
+        player.jumpSpin = 0;
+        player.plunging = false;
+
+        if (wasPlunging) {
+          const w = getWeapon();
+          const dmg = Math.round(w.dmg * 2.15 * (STATE.village.forgedWeapon ? 1.25 : 1.0));
+          screenShake = 11;
+          playSfx('explode');
+          slashes.push({ x: player.x, y: player.y, h: player.wy + 0.4, angle: 0, range: 112, arc: Math.PI * 2, color: '#facc15', life: 0.30, maxLife: 0.30 });
+          spawnParticles(player.x, player.y, '#facc15', 22, 185, player.wy + 0.5);
+          for (const e of [...enemies]) {
+            if (Math.hypot(e.x - player.x, e.y - player.y) <= 118) {
+              const a = Math.atan2(e.y - player.y, e.x - player.x);
+              damageEnemy(e, dmg, true, Math.cos(a) * 230, Math.sin(a) * 230);
+            }
+          }
+          gainMastery(w.id, 1.5);
+        } else if (landingImpact > 7) {
+          spawnParticles(player.x, player.y, '#cbd5e1', 7, 75, player.wy + 0.1);
+        }
+      }
+    } else {
+      // Grounded: step up stairs/curbs (<= STEP_HEIGHT) or step gently down slope
+      if (supportY >= player.wy) {
+        if (supportY - player.wy <= STEP_HEIGHT) player.wy = supportY;
+      } else {
+        if (player.wy - supportY <= 0.45) player.wy = supportY;
+        // Else walked off a roof/ledge: next frame enters airborne branch naturally!
+      }
+    }
+
+    player.h = Math.max(0, player.wy - player.supportY);
+    const [nlx, nly] = from3D(pwx, pwz);
+    player.x = nlx;
+    player.y = nly;
+
+    if (player.charging) {
+      player.chargeTime += rawDt;
+      if (player.chargeTime > 1.2) { player.charging = false; triggerAttack(true); }
+    }
+  }
+
+  // Hazards
+  for (let i = hazards.length - 1; i >= 0; i--) {
+    hazards[i].ttl -= dt;
+    if (hazards[i].ttl <= 0) hazards.splice(i, 1);
+  }
+
+  // Tomb Pressure & Coffins (solid AABB, interact when near OR standing on top!)
+  if (STATE.arena === 'tomb') {
+    tombPressure = Math.min(100, tombPressure + rawDt * (STATE.intel >= 60 ? 1.5 : 2.5));
+    if (tombPressure >= 100 && player.hp > 0) player.hp -= rawDt * 9;
+    for (const ch of chests) {
+      if (!ch.opened && Math.hypot(ch.x - player.x, ch.y - player.y) < 50) {
+        ch.opened = true;
+        playSfx('chime');
+        if (ch.secret) {
+          tombLootBag.push({ name: '逆天改命·破限残痕', type: 'break' });
+          spawnText(ch.x, ch.y, '🌟 真图密室·破限残痕!', '#facc15', true, 2.0);
+        } else {
+          tombLootBag.push({ name: '古修灵石匣', type: 'stone', val: 25 });
+          tombLootBag.push({ name: '古丹灵气', type: 'qi', val: 30 });
+          spawnText(ch.x, ch.y, '📦 获得古墓重宝!', '#fbbf24', true, 2.0);
+        }
+        document.getElementById('tombExtractBtn').classList.remove('hidden');
+        logEvent(`📦 开启【${ch.label}】，当前战利品 ${tombLootBag.length} 件！`);
+      }
+    }
+  }
+
+  // Homestead Tower Defense
+  if (STATE.arena === 'home') {
+    for (const b of structures) {
+      b.cd -= dt;
+      if (b.type === 'herb' && b.cd <= 0) {
+        b.cd = 4.5; STATE.qi += 4;
+        spawnText(b.x, b.y, '+4 灵气', '#4ade80', false, 1.5);
+      } else if ((b.type === 'tower' || b.type === 'thunder') && b.cd <= 0) {
+        const tgt = enemies.find(e => Math.hypot(e.x - b.x, e.y - b.y) < (b.type === 'thunder' ? 195 : 165));
+        if (tgt) {
+          b.cd = b.type === 'thunder' ? 1.35 : 0.88;
+          damageEnemy(tgt, b.type === 'thunder' ? 28 : 16, false, 0, 0);
+          slashes.push({ x: tgt.x, y: tgt.y, h: (tgt.wy || 0) + 1.0, angle: 0, range: 26, arc: Math.PI * 2, color: b.type === 'thunder' ? '#38bdf8' : '#fbbf24', life: 0.14, maxLife: 0.14 });
+        }
+      }
+    }
+    if (homeWave > 0 && enemies.length === 0 && homeCoreHp > 0) {
+      STATE.quest.homeDefended++;
+      STATE.stone += 20; STATE.qi += 25;
+      homeWave = 0;
+      playSfx('chime');
+      showToast('🏯 家园守卫成功！', '击退山野妖潮，灵脉丰收 +20灵石、+25灵气！', 'emerald');
+      updateAllUI();
+    }
+  }
+
+  // Update Enemies with 3D Static Collision + Elevation + Cylinder Separation
+  const roleDef = getActiveRoleDef();
+  let [pwx, , pwz] = to3D(player.x, player.y, 0);
+
+  for (const e of [...enemies]) {
+    e.hitFlash = Math.max(0, e.hitFlash - rawDt);
+    e.atkCd = Math.max(0, e.atkCd - dt);
+
+    const core = DATA.places.home.core;
+    const tx = STATE.arena === 'home' ? core.x : player.x;
+    const ty = STATE.arena === 'home' ? core.y : player.y;
+    const dx = tx - e.x, dy = ty - e.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const aggroRange = STATE.arena === 'village' ? (e.isBoss ? 340 : 250) : 9999;
+
+    if (dist < aggroRange) {
+      e.facing = Math.atan2(dy, dx);
+    }
+
+    if (e.windup > 0) {
+      e.windup -= dt;
+      if (e.windup <= 0) {
+        if (STATE.arena === 'home' && dist < 56) {
+          homeCoreHp = Math.max(0, homeCoreHp - e.atk);
+          screenShake = 6;
+          if (homeCoreHp <= 0) handlePlayerDeath();
+        } else if (dist < e.r + 36 && player.invuln <= 0 && player.hp > 0 && (player.wy - (e.wy || 0)) < e.colHeight + 0.35) {
+          const dmg = Math.max(3, Math.round(e.atk * (82 / getBagua().def)));
+          player.hp = Math.max(0, player.hp - dmg);
+          flashRed = 0.7;
+          screenShake = 6;
+          playSfx('hit');
+          spawnText(player.x, player.y, `-${dmg}`, '#f87171', true, player.wy + 1.8);
+          if (player.hp <= 0) handlePlayerDeath();
+        }
+        e.atkCd = e.isBoss ? 1.35 : 1.55;
+      }
+    } else if (dist < aggroRange && dist > e.r + 22) {
+      e.vx += ((dx / dist) * e.spd - e.vx) * Math.min(1, dt * 6);
+      e.vy += ((dy / dist) * e.spd - e.vy) * Math.min(1, dt * 6);
+    } else if (dist < aggroRange && e.atkCd <= 0) {
+      e.windup = e.isBoss ? 0.56 : 0.42;
+      e.vx *= 0.2; e.vy *= 0.2;
+    } else {
+      e.vx *= 0.85; e.vy *= 0.85;
+    }
+
+    let ex = e.x + e.vx * dt;
+    let ey = e.y + e.vy * dt;
+    e.vx *= 0.86; e.vy *= 0.86;
+
+    if (STATE.arena === 'village') {
+      const b = DATA.places.village.bounds;
+      const [minLX, minLY] = from3D(b.minX, b.minZ);
+      const [maxLX, maxLY] = from3D(b.maxX, b.maxZ);
+      ex = Math.max(minLX, Math.min(maxLX, ex));
+      ey = Math.max(minLY, Math.min(maxLY, ey));
+    } else {
+      if (ex < 24 || ex > W - 24) {
+        if (Math.hypot(e.vx, e.vy) > 95) damageEnemy(e, 14, false, 0, 0);
+        ex = Math.max(24, Math.min(W - 24, ex));
+      }
+      ey = Math.max(60, Math.min(H - 22, ey));
+    }
+
+    // Resolve monster vs static 3D buildings/trees/coffins
+    let [ewx, , ewz] = to3D(ex, ey, 0);
+    const eBaseY = getTerrainY(STATE.arena, ewx, ewz);
+    const eCol = resolveStaticCollisions3D(ewx, ewz, e.wy ?? eBaseY, e.colRadius, e.colHeight, activeColliders);
+    ewx = eCol.wx;
+    ewz = eCol.wz;
+    e.wy = getSupportY(ewx, ewz, e.wy ?? eBaseY, e.colRadius, getTerrainY(STATE.arena, ewx, ewz), activeColliders);
+
+    // Resolve Player <-> Monster 3D Cylinder Separation (allows jumping cleanly OVER shorter monsters!)
+    if (player.hp > 0 && player.dodgeTimer <= 0) {
+      const sep = resolveCylinderSeparation(
+        pwx, pwz, player.wy, roleDef.radius, roleDef.height,
+        ewx, ewz, e.wy, e.colRadius, e.colHeight,
+        0.42
+      );
+      if (sep) {
+        pwx = sep.ax; pwz = sep.az;
+        ewx = sep.bx; ewz = sep.bz;
+        // Re-clamp player & monster against static colliders so separation never pushes into a wall
+        const pFix = resolveStaticCollisions3D(pwx, pwz, player.wy, roleDef.radius, roleDef.height, activeColliders);
+        pwx = pFix.wx; pwz = pFix.wz;
+        const eFix = resolveStaticCollisions3D(ewx, ewz, e.wy, e.colRadius, e.colHeight, activeColliders);
+        ewx = eFix.wx; ewz = eFix.wz;
+        const [plx, ply] = from3D(pwx, pwz);
+        player.x = plx; player.y = ply;
+      }
+    }
+
+    const [elx, ely] = from3D(ewx, ewz);
+    e.x = elx; e.y = ely;
+  }
+
+  // Monster <-> Monster separation so mobs never stack inside each other
+  for (let i = 0; i < enemies.length; i++) {
+    for (let j = i + 1; j < enemies.length; j++) {
+      const a = enemies[i], b = enemies[j];
+      const [ax, , az] = to3D(a.x, a.y, 0);
+      const [bx, , bz] = to3D(b.x, b.y, 0);
+      const sep = resolveCylinderSeparation(ax, az, a.wy || 0, a.colRadius, a.colHeight, bx, bz, b.wy || 0, b.colRadius, b.colHeight, 0.5);
+      if (sep) {
+        const [alx, aly] = from3D(sep.ax, sep.az);
+        const [blx, bly] = from3D(sep.bx, sep.bz);
+        a.x = alx; a.y = aly;
+        b.x = blx; b.y = bly;
+      }
+    }
+  }
+
+  // Particles & FX
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * rawDt; p.y += p.vy * rawDt;
+    p.h = Math.max(0.05, p.h + p.vh * rawDt);
+    p.vh -= 8.5 * rawDt;
+    p.life -= rawDt;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+  for (let i = slashes.length - 1; i >= 0; i--) {
+    slashes[i].life -= rawDt;
+    if (slashes[i].life <= 0) slashes.splice(i, 1);
+  }
+  for (let i = floatingTexts.length - 1; i >= 0; i--) {
+    floatingTexts[i].life -= rawDt;
+    floatingTexts[i].h += rawDt * 1.15;
+    if (floatingTexts[i].life <= 0) floatingTexts.splice(i, 1);
+  }
+
+  // HUD Updates
+  document.getElementById('hudHpText').textContent = `${Math.ceil(player.hp)}/${player.maxHp}`;
+  document.getElementById('hudHpBar').style.width = `${Math.max(0, player.hp / player.maxHp * 100)}%`;
+  document.getElementById('hudMpText').textContent = `${Math.floor(player.mp)}/${player.maxMp}`;
+  document.getElementById('hudMpBar').style.width = `${Math.max(0, player.mp / player.maxMp * 100)}%`;
+
+  if (STATE.arena === 'village') {
+    const zName = getVillageZoneInfo(pwx, pwz);
+    const groundY = getTerrainY('village', pwx, pwz);
+    const perched = player.supportY > groundY + 0.35 ? ' · 登顶' : (player.h > 0.25 ? ' · 腾空' : '');
+    document.getElementById('villageZoneName').textContent = `${zName} (Y:${player.wy >= 0 ? '+' : ''}${player.wy.toFixed(1)}m${perched})`;
+    document.getElementById('villageBagText').textContent = `灵谷:${STATE.village.rice} 草药:${STATE.village.herb} 铁矿:${STATE.village.ore} 丹药:${STATE.village.potions}`;
+    const near = getNearestVillageInteractable();
+    const pBtn = document.getElementById('interactPromptBtn');
+    if (near) {
+      pBtn.classList.remove('hidden');
+      const verb = near.kind === 'npc' ? '对话' : near.kind === 'cushion' ? '打坐回血' : near.kind === 'portal' ? '传送离村' : '采集';
+      pBtn.textContent = `[F] ${verb} · ${near.label}`;
+    } else {
+      pBtn.classList.add('hidden');
+    }
+  } else if (STATE.arena === 'tomb') {
+    document.getElementById('hudExtraVal').textContent = `${Math.floor(tombPressure)}%`;
+    document.getElementById('hudExtraBar').style.width = `${tombPressure}%`;
+  } else if (STATE.arena === 'home') {
+    document.getElementById('hudExtraVal').textContent = `${Math.ceil(homeCoreHp)}/100`;
+    document.getElementById('hudExtraBar').style.width = `${homeCoreHp}%`;
+  }
+
+  const cBox = document.getElementById('comboBox');
+  if (player.hitCombo >= 2) {
+    cBox.classList.remove('hidden');
+    document.getElementById('comboNum').textContent = `${player.hitCombo} HIT`;
+    document.getElementById('comboSub').textContent = slowMoTimer > 0 ? '灵瞬缓流！' : (player.h > 0.2 ? '凌空连斩' : `${getWeapon().name}连斩`);
+  } else {
+    cBox.classList.add('hidden');
+  }
+}
+
+// ==================== 3D SCENE RENDERER (READS FROM place/*.json + building/ + plant/) ====================
+function renderVillageEnvironment3D(batch) {
+  const v = DATA.places.village;
+
+  // 1. 120x120 Basin Base Ground & Roads
+  batch.box(122, 0.4, 122, '#7da26c', 0, -0.22, 0);
+  batch.box(32, 0.12, 54, '#8db47b', 0, -0.02, 19);
+  batch.box(6.2, 0.10, 56, '#c7b897', 0, 0.03, 21);
+  batch.box(38, 0.10, 4.4, '#c7b897', 2, 0.03, 18);
+  batch.box(22, 0.10, 4.0, '#c7b897', -12, 0.03, -8);
+
+  // 2. Winding West Stream (X:-20..-14)
+  batch.box(6.2, 0.5, 92, '#3d6347', -17, -0.95, 1);
+  batch.box(5.6, 0.18, 90, '#2ea4c8', -17, -0.58 + Math.sin(arenaTime * 2.5) * 0.03, 1, 0.22);
+
+  // 3. Zone 3: SW Rice Terraces
+  batch.box(34, 0.3, 38, '#5f8b4d', -37, -0.95, 22);
+
+  // 4. Zone 4: NW Misty Forest Hill & Boss Clearing
+  batch.box(34, 2.2, 42, '#3b5741', -37, 0.55, -21);
+  batch.box(28, 2.8, 26, '#2f4936', -38, 1.15, -34);
+  batch.box(15, 0.25, 15, '#594233', -40, 1.55, -38);
+
+  // 5. Zone 2: SE Blacksmith Yard
+  batch.box(20, 0.55, 22, '#9a8468', 26, 0.18, 18);
+
+  // 6. Zone 5: NE Open-Pit Mine Steps & Cliff
+  batch.box(34, 1.6, 36, '#7b7467', 34, 0.85, -16);
+  batch.box(26, 2.8, 24, '#645e55', 38, 1.95, -22);
+  batch.box(16, 4.2, 16, '#524d47', 44, 3.05, -28);
+  batch.box(14, 6.6, 12, '#47433e', 47, 5.3, -32);
+
+  // 7. Zone 6: North Mountain Stone Stairs (Y: 0 -> +10.5m) & Platform
+  for (let i = 0; i < 16; i++) {
+    const z = -11 - i * 1.9;
+    const h = (i + 1) * 0.65;
+    batch.box(10.5, h, 2.1, i % 2 === 0 ? '#94a3b8' : '#7c8b9e', 0, h * 0.5, z);
+  }
+  batch.box(26, 10.6, 16, '#6f7e72', 0, 5.3, -44);
+
+  // Distant Floating Immortal Peak Silhouette
+  batch.box(16, 28, 14, '#5a7882', -14, 24, -84);
+  batch.box(10, 36, 10, '#6c8d98',   6, 30, -90);
+  batch.box(12, 22, 10, '#5a7882',  22, 21, -82);
+  batch.box(7, 1.4, 7, '#a7d8e8', 6, 49 + Math.sin(arenaTime * 1.5) * 0.8, -90, 0.4);
+
+  // Surrounding Basin Mountain Ridges from place/village.json
+  for (const r of v.mountainRidges || []) {
+    batch.box(r.w, r.h, r.d, '#4a6b58', r.x, r.h * 0.45, r.z);
+  }
+
+  // 8. All Buildings from place/village.json + building/buildings.json
+  for (const b of v.buildings || []) {
+    drawBuilding3D(batch, b, DATA.buildings, 'village', arenaTime);
+  }
+
+  // 9. All Plants from place/village.json + plant/plants.json
+  for (const pl of v.plants || []) {
+    drawPlant3D(batch, pl, DATA.plants, 'village', arenaTime);
+  }
+
+  // 10. Interactive NPCs, Cushion & Gatherable Nodes
+  for (const it of villageInteractables) {
+    if (it.gathered) continue;
+    const gy = getVillageGroundY(it.mx, it.mz);
+    if (it.kind === 'npc') {
+      batch.push();
+      batch.translate(it.mx, gy, it.mz);
+      buildNpc3D(batch, it.role, DATA.roles.npcs, arenaTime);
+      batch.pop();
+      if (it.role === 'chief' && !STATE.village.talkedChief) {
+        batch.box(0.24, 0.72, 0.24, '#facc15', it.mx, gy + 2.75 + Math.sin(arenaTime * 5) * 0.14, it.mz, 0.95);
+        batch.box(0.24, 0.24, 0.24, '#facc15', it.mx, gy + 2.20, it.mz, 0.95);
+      }
+    } else if (it.kind === 'cushion') {
+      const def = DATA.buildings.cushion;
+      batch.box(1.5, 0.22, 1.5, def.outerColor, it.mx, gy + 0.12, it.mz);
+      batch.box(1.0, 0.26, 1.0, def.innerColor, it.mx, gy + 0.16, it.mz, 0.35);
+    } else if (it.kind === 'rice') {
+      const def = DATA.plants.rice_node;
+      batch.box(0.9, 1.05, 0.9, def.color, it.mx, gy + 0.55 + Math.sin(arenaTime * 4 + it.mx) * 0.08, it.mz, 0.85);
+    } else if (it.kind === 'herb') {
+      const def = DATA.plants.herb_node;
+      batch.box(0.7, 0.75, 0.7, def.color, it.mx, gy + 0.42 + Math.sin(arenaTime * 4 + it.mz) * 0.08, it.mz, 0.9);
+    } else if (it.kind === 'ore') {
+      const def = DATA.buildings.ore_node;
+      batch.box(1.3, 1.0, 1.2, def.rockColor, it.mx, gy + 0.5, it.mz);
+      batch.box(0.45, 0.85, 0.45, def.crystalColors[0], it.mx - 0.2, gy + 0.95, it.mz + 0.1, 0.95);
+      batch.box(0.35, 0.65, 0.35, def.crystalColors[1], it.mx + 0.3, gy + 0.85, it.mz - 0.15, 0.95);
+    }
+  }
+}
+
+function renderArena3D() {
+  if (STATE.tab !== 'combat') return;
+  const batch = combatBatch;
+  batch.reset(false);
+  const place = DATA.places[STATE.arena];
+  const isVillage = STATE.arena === 'village';
+
+  if (isVillage) {
+    renderVillageEnvironment3D(batch);
+  } else {
+    // Fixed Arenas (wild / tomb / home) from place/<arena>.json
+    const floorCol = place.floorColor || '#274c33';
+    const tileAlt = STATE.arena === 'tomb' ? '#1c1829' : STATE.arena === 'home' ? '#3f6212' : '#1f3f2a';
+    batch.box(26, 0.4, 21, floorCol, 0, -0.2, 0);
+    for (let gx = -12; gx <= 12; gx += 4) {
+      for (let gz = -9; gz <= 9; gz += 4) {
+        if ((Math.abs(gx + gz) / 4) % 2 === 0) batch.box(3.8, 0.04, 3.8, tileAlt, gx, 0.01, gz);
+      }
+    }
+    const wallCol = STATE.arena === 'tomb' ? '#3b3354' : '#334155';
+    batch.box(26.4, 1.2, 0.6, wallCol, 0, 0.6, -10.5);
+    batch.box(0.6, 0.7, 21.4, wallCol, -13.0, 0.35, 0);
+    batch.box(0.6, 0.7, 21.4, wallCol,  13.0, 0.35, 0);
+
+    for (const b of place.buildings || []) drawBuilding3D(batch, b, DATA.buildings, STATE.arena, arenaTime);
+    for (const pl of place.plants || []) drawPlant3D(batch, pl, DATA.plants, STATE.arena, arenaTime);
+
+    // Tomb Stone Coffins
+    if (STATE.arena === 'tomb') {
+      const cdef = DATA.buildings.stone_coffin;
+      for (const ch of chests) {
+        const [cx, , cz] = to3D(ch.x, ch.y, 0);
+        batch.box(1.5, 0.75, 0.95, ch.opened ? '#475569' : cdef.bodyColor, cx, 0.38, cz);
+        batch.box(1.55, 0.14, 1.0, ch.secret ? cdef.secretColor : cdef.lidColor, cx, 0.80, cz, ch.opened ? 0 : 0.45);
+      }
+    }
+
+    // Homestead Core & Built Towers
+    if (STATE.arena === 'home') {
+      const [cx, , cz] = to3D(place.core.x, place.core.y, 0);
+      const sdef = DATA.buildings.spirit_core;
+      batch.box(1.8, 0.5, 1.8, sdef.baseColor, cx, 0.25, cz);
+      batch.push(); batch.translate(cx, 1.35 + Math.sin(arenaTime * 3) * 0.15, cz); batch.rotateY(arenaTime * 1.4);
+      batch.box(0.85, 1.2, 0.85, sdef.crystalColor, 0, 0, 0, 0.85); batch.pop();
+      for (const b of structures) {
+        const [bx, , bz] = to3D(b.x, b.y, 0);
+        if (b.type === 'herb') {
+          batch.box(1.2, 0.18, 1.2, '#4d7c0f', bx, 0.09, bz);
+          batch.box(0.35, 0.55, 0.35, '#4ade80', bx, 0.42, bz, 0.5);
+        } else if (b.type === 'tower') {
+          batch.box(1.0, 1.8, 1.0, '#78350f', bx, 0.9, bz);
+          batch.box(1.3, 0.35, 1.3, '#f59e0b', bx, 1.95, bz, 0.25);
+        } else {
+          batch.box(0.75, 2.2, 0.75, '#334155', bx, 1.1, bz);
+          batch.box(0.55, 0.55, 0.55, '#38bdf8', bx, 2.45 + Math.sin(arenaTime * 6) * 0.1, bz, 0.95);
+        }
+      }
+    }
+  }
+
+  // Hazards
+  for (const hz of hazards) {
+    const [hx, hy, hz3] = to3D(hz.x, hz.y, 0);
+    const sz = hz.r * U2M * 1.75;
+    if (hz.type === 'gas') {
+      batch.box(sz, 0.08, sz, '#4ade80', hx, hy + 0.05, hz3, 0.35);
+      for (let i = 0; i < 3; i++) {
+        const a = arenaTime * 1.5 + i * 2.1;
+        batch.box(0.45, 0.45, 0.45, '#86efac', hx + Math.cos(a) * sz * 0.25, hy + 0.45 + Math.sin(arenaTime * 3 + i) * 0.2, hz3 + Math.sin(a) * sz * 0.25, 0.55);
+      }
+    } else {
+      batch.box(sz, 0.06, sz, '#0284c7', hx, hy + 0.04, hz3, 0.35);
+    }
+  }
+
+  // Optional 3D Colliders Debug Wireframe (📦 碰撞体 toggle!)
+  if (STATE.showColliders) {
+    drawCollidersDebug3D(batch, activeColliders);
+  }
+
+  // 3D Enemies (anchored at their true 3D elevation e.wy!)
+  for (const e of enemies) {
+    const [ex, , ez] = to3D(e.x, e.y, 0);
+    const ey = e.wy ?? getTerrainY(STATE.arena, ex, ez);
+    batch.push();
+    batch.translate(ex, ey, ez);
+    batch.rotateY(Math.PI / 2 - e.facing);
+    buildMonster3D(batch, e.kind, arenaTime + e.seed, e.hitFlash, e.windup, e.armorBroken);
+    batch.pop();
+    if (e.windup > 0) {
+      const s = 1.6 + Math.sin(arenaTime * 22) * 0.15;
+      batch.box(s, 0.05, s, '#ef4444', ex, ey + 0.04, ez, 0.9);
+    }
+  }
+
+  // 3D Articulated Player (rendered at true 3D height player.wy!)
+  const [px, , pz] = to3D(player.x, player.y, 0);
+  const speed = Math.hypot(player.vx, player.vy);
+  let pose = 'idle', posePhase = 0;
+  if (player.plunging) pose = 'plunge';
+  else if (player.jumpSpin > 0) { pose = 'double_jump'; posePhase = 1 - player.jumpSpin / 0.36; }
+  else if (player.h > 0.12) pose = 'jump';
+  else if (player.dodgeTimer > 0) pose = 'dodge';
+  else if (player.attackAnim > 0) { pose = 'slash'; posePhase = 1 - player.attackAnim / 0.24; }
+  else if (player.charging) pose = 'charge';
+  else if (speed > 20) pose = 'run';
+
+  batch.push();
+  batch.translate(px, player.wy, pz);
+  batch.rotateY(Math.PI / 2 - player.facing);
+  buildHumanoid3D(batch, {
+    roleDef: getActiveRoleDef(),
+    isChild: STATE.activeChar === 'child',
+    robeColor: STATE.activeChar === 'child' ? DATA.roles.child.defaultRobeColor : STATE.heroRobe,
+    weaponId: STATE.weaponId,
+    dantianColor: getDantianElem().color,
+    hasDantianOrbs: STATE.realm >= 1,
+    scorched: scorchTimer > 0,
+    time: arenaTime,
+    pose,
+    posePhase,
+    airHeight: player.h
+  });
+  batch.pop();
+
+  // 3D Slash Voxels & Particles
+  for (const s of slashes) {
+    const [sx, , sz] = to3D(s.x, s.y, 0);
+    const ratio = s.life / s.maxLife;
+    const rad = s.range * U2M;
+    const segs = s.arc > 5 ? 12 : 7;
+    for (let i = 0; i <= segs; i++) {
+      const a = s.angle - s.arc * 0.5 + (s.arc * i) / segs;
+      batch.box(0.32 * ratio + 0.1, 0.14, 0.32 * ratio + 0.1, s.color, sx + Math.cos(a) * rad * 0.85, s.h, sz + Math.sin(a) * rad * 0.85, 0.95);
+    }
+  }
+  for (const p of particles) {
+    const [ptx, , ptz] = to3D(p.x, p.y, 0);
+    const sz = p.size * (p.life / p.maxLife + 0.3);
+    batch.box(sz, sz, sz, p.color, ptx, p.h, ptz, 0.85);
+  }
+
+  // Camera follow
+  const cm = CAM_MODES[STATE.camModeIdx];
+  const camDist = isVillage ? cm.dist * 1.12 : cm.dist;
+  const targetX = isVillage ? px : px * 0.45;
+  const targetY = player.wy + 1.05;
+  const targetZ = isVillage ? pz : pz * 0.45;
+  const shakeX = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 0.04 : 0;
+  const shakeY = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 0.04 : 0;
+
+  const camPos = [
+    targetX + Math.sin(STATE.camYaw) * Math.cos(cm.pitch) * camDist + shakeX,
+    targetY + Math.sin(cm.pitch) * camDist + shakeY,
+    targetZ + Math.cos(STATE.camYaw) * Math.cos(cm.pitch) * camDist
+  ];
+  lastCamPos = camPos;
+  const proj = M4.perspective(cm.fov, combatRenderer.canvas.width / combatRenderer.canvas.height, 0.2, 240);
+  const view = M4.lookAt(camPos, [targetX, targetY, targetZ], [0, 1, 0]);
+  lastVP = M4.multiply(proj, view);
+
+  const lt = place.lighting;
+  combatRenderer.render(batch, lastVP, camPos, lt.clearColor, lt.lightDir, lt.fogRange);
+  renderArena2DOverlay();
+}
+
+function renderArena2DOverlay() {
+  const c = fxCtx, cw = fxCanvas.width, ch = fxCanvas.height;
+  c.clearRect(0, 0, cw, ch);
+  if (flashRed > 0) { c.fillStyle = `rgba(239,68,68,${flashRed * 0.26})`; c.fillRect(0, 0, cw, ch); }
+  if (slowMoTimer > 0) { c.fillStyle = 'rgba(14,165,233,0.12)'; c.fillRect(0, 0, cw, ch); }
+
+  // Projected Enemy HP bars
+  for (const e of enemies) {
+    const [ex, , ez] = to3D(e.x, e.y, 0);
+    const p = projectTo2D(ex, (e.wy || 0) + e.colHeight + 0.45, ez);
+    if (!p) continue;
+    const bw = e.isBoss ? 76 : 44;
+    c.fillStyle = 'rgba(0,0,0,0.72)';
+    c.fillRect(p.sx - bw / 2, p.sy - 8, bw, 6);
+    c.fillStyle = e.isBoss ? '#f59e0b' : '#ef4444';
+    c.fillRect(p.sx - bw / 2, p.sy - 8, bw * Math.max(0, e.hp / e.maxHp), 6);
+    if (e.isBoss || e.armorBroken) {
+      c.font = 'bold 11px sans-serif';
+      c.textAlign = 'center';
+      c.fillStyle = e.armorBroken ? '#4ade80' : '#fde047';
+      c.fillText(e.armorBroken ? `${e.name} [破甲]` : e.name, p.sx, p.sy - 13);
+    }
+  }
+
+  // Village NPC & Portal Labels + Top-Right Minimap Radar
+  if (STATE.arena === 'village') {
+    const [px, , pz] = to3D(player.x, player.y, 0);
+    for (const it of villageInteractables) {
+      if (it.gathered) continue;
+      const dist = Math.hypot(it.mx - px, it.mz - pz);
+      if (it.kind === 'npc' || it.kind === 'portal' || dist < 16) {
+        const gy = getVillageGroundY(it.mx, it.mz);
+        const p = projectTo2D(it.mx, gy + (it.kind === 'npc' ? 2.4 : 1.7), it.mz);
+        if (p) {
+          c.font = 'bold 11px sans-serif';
+          c.textAlign = 'center';
+          c.fillStyle = 'rgba(15,23,42,0.78)';
+          const tw = c.measureText(it.label).width + 10;
+          c.fillRect(p.sx - tw / 2, p.sy - 13, tw, 16);
+          c.fillStyle = it.kind === 'npc' ? '#fde047' : it.kind === 'portal' ? '#4EE2EC' : '#86efac';
+          c.fillText(it.label, p.sx, p.sy - 1);
+        }
+      }
+    }
+
+    // Minimap Radar
+    const ms = 110, mx0 = cw - ms - 10, my0 = 10;
+    c.fillStyle = 'rgba(15,23,42,0.82)';
+    c.fillRect(mx0, my0, ms, ms);
+    c.strokeStyle = 'rgba(148,163,184,0.5)';
+    c.strokeRect(mx0, my0, ms, ms);
+    const mapX = wx => mx0 + ((wx + 60) / 120) * ms;
+    const mapY = wz => my0 + ((wz + 60) / 120) * ms;
+    c.fillStyle = 'rgba(46,164,200,0.65)';
+    c.fillRect(mapX(-20), mapY(-44), (6 / 120) * ms, (90 / 120) * ms);
+    c.fillStyle = 'rgba(95,139,77,0.45)';
+    c.fillRect(mapX(-52), mapY(6), (31 / 120) * ms, (36 / 120) * ms);
+    c.fillStyle = 'rgba(34,72,48,0.55)';
+    c.fillRect(mapX(-52), mapY(-46), (31 / 120) * ms, (48 / 120) * ms);
+    c.fillStyle = 'rgba(123,116,103,0.55)';
+    c.fillRect(mapX(18), mapY(-34), (34 / 120) * ms, (38 / 120) * ms);
+    for (const it of villageInteractables) {
+      if (it.gathered) continue;
+      c.fillStyle = it.kind === 'npc' ? '#facc15' : it.kind === 'portal' ? '#4EE2EC' : '#4ade80';
+      c.fillRect(mapX(it.mx) - 2, mapY(it.mz) - 2, 4, 4);
+    }
+    for (const e of enemies) {
+      const [ex, , ez] = to3D(e.x, e.y, 0);
+      c.fillStyle = e.isBoss ? '#f43f5e' : '#fb923c';
+      c.beginPath(); c.arc(mapX(ex), mapY(ez), e.isBoss ? 3.5 : 2, 0, Math.PI * 2); c.fill();
+    }
+    c.fillStyle = '#ffffff';
+    c.beginPath(); c.arc(mapX(px), mapY(pz), 3.4, 0, Math.PI * 2); c.fill();
+    c.font = 'bold 9px sans-serif'; c.fillStyle = '#cbd5e1'; c.textAlign = 'center';
+    c.fillText('北山仙门', mx0 + ms / 2, my0 + 10);
+  }
+
+  // Floating Damage & Interaction Text
+  for (const t of floatingTexts) {
+    const [tx, , tz] = to3D(t.x, t.y, 0);
+    const p = projectTo2D(tx, t.h, tz);
+    if (!p) continue;
+    c.save();
+    c.globalAlpha = Math.max(0, t.life / t.maxLife);
+    c.font = t.big ? 'bold 15px sans-serif' : 'bold 12px monospace';
+    c.textAlign = 'center';
+    c.fillStyle = '#000000';
+    c.fillText(t.text, p.sx + 1, p.sy + 1);
+    c.fillStyle = t.color;
+    c.fillText(t.text, p.sx, p.sy);
+    c.restore();
+  }
+}
+
+// ==================== 3D CHARACTER MODEL STUDIO & .OBJ EXPORTER ====================
+const STUDIO_MODELS = [
+  { id: 'hero',      name: '主号·凡乡少年' },
+  { id: 'child',     name: '子号·3D灵童' },
+  { id: 'chief',     name: '新手村·村长' },
+  { id: 'boar_boss', name: '新手村·野猪王' },
+  { id: 'golem_ore', name: '东北矿山·石精' },
+  { id: 'tomb_boss', name: '古修尸王Boss' }
+];
+const STUDIO_ANIMS = [
+  { id: 'idle',  name: '立正待机' },
+  { id: 'run',   name: '疾风奔袭' },
+  { id: 'slash', name: '三段斩击' },
+  { id: 'jump',  name: '腾空轻功' },
+  { id: 'charge',name: '蓄力引气' },
+  { id: 'dodge', name: '灵瞬闪避' }
+];
+
+function buildStudioGeometry(batch, t) {
+  batch.box(3.4, 0.18, 3.4, '#1e293b', 0, -0.09, 0);
+  batch.box(2.7, 0.05, 2.7, '#38bdf8', 0, 0.03, 0, 0.35);
+  if (STUDIO.model === 'hero' || STUDIO.model === 'child') {
+    const isChild = STUDIO.model === 'child';
+    const airH = STUDIO.anim === 'jump' ? Math.abs(Math.sin(t * 3.8)) * 0.95 + 0.15 : 0;
+    batch.push();
+    batch.translate(0, airH, 0);
+    buildHumanoid3D(batch, {
+      roleDef: isChild ? DATA.roles.child : DATA.roles.hero,
+      isChild,
+      robeColor: isChild ? DATA.roles.child.defaultRobeColor : STATE.heroRobe,
+      weaponId: STATE.weaponId,
+      dantianColor: getDantianElem().color,
+      hasDantianOrbs: true,
+      time: t,
+      pose: STUDIO.anim,
+      posePhase: (t * 1.4) % 1,
+      airHeight: airH
+    });
+    batch.pop();
+  } else if (STUDIO.model === 'chief') {
+    buildNpc3D(batch, 'chief', DATA.roles.npcs, t);
+  } else {
+    buildMonster3D(batch, STUDIO.model, t, 0, STUDIO.anim === 'slash' ? 1 : 0, false);
+  }
+}
+
+function renderStudio3D(dt) {
+  if (STATE.tab !== 'studio') return;
+  STUDIO.time += dt;
+  if (STUDIO.autoSpin && !STUDIO.dragging) STUDIO.yaw += dt * 0.65;
+  studioBatch.reset(false);
+  buildStudioGeometry(studioBatch, STUDIO.time);
+
+  const isTall = STUDIO.model === 'tomb_boss' || STUDIO.model === 'boar_boss';
+  const zoomEff = isTall ? STUDIO.zoom * 1.32 : STUDIO.zoom;
+  const focusY = isTall ? 1.55 : (STUDIO.anim === 'jump' ? 1.35 : 1.05);
+  const camPos = [
+    Math.sin(STUDIO.yaw) * Math.cos(STUDIO.pitch) * zoomEff,
+    focusY + Math.sin(STUDIO.pitch) * zoomEff,
+    Math.cos(STUDIO.yaw) * Math.cos(STUDIO.pitch) * zoomEff
+  ];
+  const proj = M4.perspective(0.75, studioRenderer.canvas.width / studioRenderer.canvas.height, 0.1, 60);
+  const view = M4.lookAt(camPos, [0, focusY, 0], [0, 1, 0]);
+  studioRenderer.render(studioBatch, M4.multiply(proj, view), camPos, [0.05, 0.08, 0.14], [0.55, 0.9, 0.55]);
+
+  const statsEl = document.getElementById('studioMeshStats');
+  if (statsEl) statsEl.textContent = `组件: ${studioBatch.boxCount} 块 · 顶点: ${studioBatch.count} · 实时WebGL光照`;
+}
+
+function exportCurrentModelOBJ() {
+  const b = new MeshBatch(2500);
+  b.reset(true);
+  buildStudioGeometry(b, STUDIO.time);
+  const content = `# Exported from Xiuxian 3D Game\no ${STUDIO.model}\n${b.objVerts.join('\n')}\n${b.objFaces.join('\n')}\n`;
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `xiuxian_${STUDIO.model}_3d.obj`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  playSfx('chime');
+  showToast('📦 3D 模型 .OBJ 导出成功', `已导出 xiuxian_${STUDIO.model}_3d.obj，可直接导入 Blender / Unity / Godot！`, 'amber');
+}
+
+// ==================== NINE PROVINCES WORLD MAP ====================
+function renderWorldMap() {
+  if (!mapCtx) return;
+  const c = mapCtx;
+  c.fillStyle = '#071321';
+  c.fillRect(0, 0, W, H);
+  c.strokeStyle = 'rgba(56,189,248,0.14)';
+  for (let x = 0; x < W; x += 32) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+  for (let y = 0; y < H; y += 32) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+
+  const islands = DATA.worldMap.immortalIslands;
+  for (let i = 0; i < islands.length; i++) {
+    const a = (i / islands.length) * Math.PI * 2;
+    const ix = 320 + Math.cos(a) * 265, iy = 198 + Math.sin(a) * 168;
+    c.fillStyle = 'rgba(250,204,21,0.28)';
+    c.beginPath(); c.arc(ix, iy, 6, 0, Math.PI * 2); c.fill();
+    c.font = '10px sans-serif'; c.fillStyle = '#94a3b8'; c.textAlign = 'center';
+    c.fillText(islands[i], ix, iy + 16);
+  }
+
+  for (const r of DATA.worldMap.regions) {
+    const sel = r.id === STATE.selectedRegionId;
+    c.fillStyle = r.open ? r.color + '44' : 'rgba(51,65,85,0.45)';
+    c.beginPath(); c.arc(r.x, r.y, r.r, 0, Math.PI * 2); c.fill();
+    c.lineWidth = sel ? 3 : 1.5;
+    c.strokeStyle = sel ? '#facc15' : (r.open ? r.color : '#64748b');
+    c.stroke();
+    c.font = 'bold 12px sans-serif'; c.fillStyle = '#f8fafc'; c.textAlign = 'center';
+    c.fillText(r.name, r.x, r.y + 4);
+  }
+}
+
+function updateMapDetail() {
+  const r = DATA.worldMap.regions.find(x => x.id === STATE.selectedRegionId) || DATA.worldMap.regions[0];
+  document.getElementById('mapRegionTitle').textContent = r.name;
+  document.getElementById('mapRegionTag').textContent = r.open ? '第1章已开放' : '后续章节';
+  document.getElementById('mapRegionDesc').textContent = r.desc;
+  document.getElementById('mapRegionStats').innerHTML = `
+    <div class="p-2 rounded bg-[var(--content)] border border-[var(--border)]"><div class="text-[var(--muted-foreground)]">主灵脉</div><div class="font-bold">${r.elem}</div></div>
+    <div class="p-2 rounded bg-[var(--content)] border border-[var(--border)]"><div class="text-[var(--muted-foreground)]">章节定位</div><div class="font-bold">${r.tier}</div></div>
+  `;
+  document.getElementById('mapRegionActions').innerHTML = r.open ? `
+    <button onclick="switchTab('combat'); enterArena('village');" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold text-xs">🏡 传送新手村</button>
+    <button onclick="switchTab('combat'); enterArena('wild');" class="px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-white font-semibold text-xs">🌲 青州山野</button>
+  ` : `<span class="text-xs text-[var(--muted-foreground)]">需突破对应境界后踏足此州。</span>`;
+
+  document.getElementById('intelPctLabel').textContent = `${STATE.intel}%`;
+  document.getElementById('intelBar').style.width = `${STATE.intel}%`;
+  document.getElementById('intelMilestones').innerHTML = [
+    { p: 30, t: '30%：标记古墓沼气(CH₄)区与导电水洼' },
+    { p: 60, t: '60%：减缓古墓灵压增长速度 -40%' },
+    { p: 100, t: '100%：显露隐藏「真图密室·逆天遗蜕」石棺' }
+  ].map(m => `<li class="${STATE.intel >= m.p ? 'text-emerald-400 font-semibold' : 'text-[var(--muted-foreground)]'}">${STATE.intel >= m.p ? '✅' : '⬜'} ${m.t}</li>`).join('');
+}
+
+// ==================== CULTIVATION, LINEAGE & UI FUNCTIONS ====================
+function selectDantianElem(id) {
+  STATE.dantianElem = id;
+  playSfx('chime');
+  updateAllUI();
+}
+
+function openAcupoints(n) {
+  const cost = n === 12 ? 20 : 90;
+  if (STATE.qi < cost) { showToast('灵气不足', `需要 ${cost} 点灵气。`, 'rose'); return; }
+  STATE.qi -= cost;
+  STATE.acupoints = Math.min(360, STATE.acupoints + n);
+  playSfx('chime');
+  if (STATE.realm === 0 && STATE.acupoints >= 120) {
+    STATE.realm = 1;
+    STATE.quest.dantianOpened = true;
+    unlockAch('a1');
+    showToast('🌟 突破成功 · 踏入【1. 感气境】！', '丹田已开，3D 人物周身已环绕属性灵珠，气血上限 +45！', 'amber');
+    logEvent('🌟 开满120穴窍，突破至【感气境】！');
+  }
+  updateAllUI();
+}
+
+function refinePurity() {
+  if (STATE.qi < 15) { showToast('灵气不足', '淬炼纯度需 15 点灵气。', 'rose'); return; }
+  if (STATE.purity >= STATE.purityCap) {
+    showToast('已达当前天限', `当前丹田纯度已满 ${STATE.purityCap}，天道忌满！`, 'amber');
+    return;
+  }
+  STATE.qi -= 15;
+  STATE.purity = Math.min(STATE.purityCap, STATE.purity + 6);
+  playSfx('chime');
+  updateAllUI();
+}
+
+function attemptForceBreak() {
+  playSfx('thunder');
+  scorchTimer = 6.0;
+  flashRed = 0.9;
+  screenShake = 14;
+  unlockAch('h_sky');
+  showToast('⚡ 九霄天劫劈落！【翻天】', '天道忌满，人道忌全！强冲 90 天限引动紫雷劈身，3D 人物已焦黑 6 秒！请通过古墓/野猪王获取「破限残痕」安全破百。', 'rose');
+  logEvent('⚡ 强冲90天限遭天雷劈身，解锁隐藏成就【翻天】！');
+}
+
+function attemptDestinyBreak() {
+  if (STATE.breakItems <= 0) {
+    showToast('缺少【破限残痕】', '击败新手村「狂暴野猪王」或探索「古修残墓」可获得破限残痕！', 'rose');
+    return;
+  }
+  STATE.breakItems--;
+  STATE.purityCap = 100;
+  STATE.purity = 100;
+  playSfx('chime');
+  showToast('🌟 逆天破百成功！', '消耗 1 枚破限残痕，丹田纯度突破天道 90 桎梏直达 100！', 'amber');
+  updateAllUI();
+}
+
+function rerollBagua() {
+  if (STATE.stone < 15) { showToast('灵石不足', '重定八卦需 15 灵石。', 'rose'); return; }
+  STATE.stone -= 15;
+  STATE.baguaIdx = (STATE.baguaIdx + 1 + Math.floor(Math.random() * 7)) % DATA.cultivation.baguaList.length;
+  playSfx('chime');
+  showToast('☯️ 先天八卦重定', `天道 AI 推演新命格：【${getBagua().name}】`, 'sky');
+  updateAllUI();
+}
+
+function advanceSolarTerm() {
+  STATE.solarIdx = (STATE.solarIdx + 1) % DATA.cultivation.solarTerms.length;
+  playSfx('chime');
+  showToast('🌌 二十四星辰轮转', `当前节气切至【${getSolar().name}】（${getSolar().label}）`, 'sky');
+  updateAllUI();
+}
+
+function gatherIntel(mode) {
+  if (mode === 'tavern') {
+    if (STATE.stone < 12) { showToast('灵石不足', '坊市打听需 12 灵石。', 'rose'); return; }
+    STATE.stone -= 12;
+  } else {
+    if (STATE.qi < 25) { showToast('灵气不足', '地煞望气需 25 灵气。', 'rose'); return; }
+    STATE.qi -= 25;
+  }
+  STATE.intel = Math.min(100, STATE.intel + 25);
+  playSfx('chime');
+  showToast('🔍 秘境情报完善', `青州古修残墓残图进度达到 ${STATE.intel}%！`, 'amber');
+  updateAllUI();
+}
+
+function apprenticeMentor() {
+  if (STATE.mentorJoined) return;
+  if (STATE.stone < 20) { showToast('灵石不足', '拜师礼需 20 灵石。', 'rose'); return; }
+  STATE.stone -= 20;
+  STATE.mentorJoined = true;
+  unlockAch('h_mentor');
+  updateAllUI();
+}
+
+function bondPartner() {
+  if (STATE.stone < 15) { showToast('灵石不足', '赠灵果护道需 15 灵石。', 'rose'); return; }
+  STATE.stone -= 15;
+  STATE.partnerAffinity = Math.min(100, STATE.partnerAffinity + 35);
+  playSfx('chime');
+  showToast('💞 羁绊加深', `与林清雪羁绊提升至 ${STATE.partnerAffinity}/100！`, 'rose');
+  updateAllUI();
+}
+
+function createChildHeir() {
+  if (STATE.child) { showToast('已有子嗣', '可在右侧切换 3D 子号出战！', 'sky'); return; }
+  if (STATE.partnerAffinity < 100) { showToast('羁绊未满', '请先赠灵果将羁绊提升至 100！', 'rose'); return; }
+  STATE.child = { name: DATA.roles.child.name, bagua: '震卦·惊雷', exp: 0, loot: 0 };
+  unlockAch('h_love');
+  showToast('👶 喜得灵童【林小尘】！', '已解锁双丸子头 3D 灵童子号，随时可切换上阵！', 'amber');
+  updateAllUI();
+}
+
+function toggleActiveCharacter() {
+  if (!STATE.child) return;
+  STATE.activeChar = STATE.activeChar === 'hero' ? 'child' : 'hero';
+  playSfx('chime');
+  showToast('🎭 切换角色', `当前操控：【${STATE.activeChar === 'child' ? STATE.child.name + '（3D子号）' : '凡乡少年（主号）'}】`, 'sky');
+  updateAllUI();
+}
+
+function switchToChildAndPlay() {
+  if (!STATE.child) return;
+  STATE.activeChar = 'child';
+  switchTab('combat');
+  updateAllUI();
+}
+
+function childReturnHome() {
+  if (!STATE.child || STATE.child.exp < 100) {
+    showToast('历练未满', '操控 3D 子号打怪积攒历练值至 100 后即可【归家】反哺！', 'rose');
+    return;
+  }
+  STATE.qi += 80;
+  STATE.stone += 50;
+  STATE.breakItems += 1;
+  STATE.child.exp = 0;
+  STATE.child.loot = 0;
+  STATE.activeChar = 'hero';
+  unlockAch('h_home');
+  showToast('🏠 子号【归家】反哺！', '林小尘带回 80 灵气、50 灵石与 1 枚【破限残痕】！', 'emerald');
+  updateAllUI();
+}
+
+function switchTab(tab) {
+  STATE.tab = tab;
+  ['combat', 'studio', 'map', 'cultivate', 'lineage', 'achievements'].forEach(t => {
+    document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+  });
+  document.querySelectorAll('.nav-tab').forEach(btn => {
+    const active = btn.dataset.tab === tab;
+    btn.className = active
+      ? 'nav-tab px-3 py-1.5 rounded-lg text-xs font-semibold border transition whitespace-nowrap bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent'
+      : 'nav-tab px-3 py-1.5 rounded-lg text-xs font-semibold border transition whitespace-nowrap bg-[var(--card)] text-[var(--foreground)] border-[var(--border)]';
+  });
+  if (tab === 'map') { renderWorldMap(); updateMapDetail(); }
+  updateAllUI();
+}
+
+function cycleCameraMode() {
+  STATE.camModeIdx = (STATE.camModeIdx + 1) % CAM_MODES.length;
+  document.getElementById('camModeBtn').textContent = `🎥 视角：${CAM_MODES[STATE.camModeIdx].label}`;
+}
+
+function toggleColliders() {
+  STATE.showColliders = !STATE.showColliders;
+  const btn = document.getElementById('colliderToggleBtn');
+  if (btn) {
+    btn.textContent = `📦 碰撞体：${STATE.showColliders ? '显' : '隐'}`;
+    btn.className = STATE.showColliders
+      ? 'px-2 py-1 rounded-md border border-cyan-400 bg-cyan-500/20 text-cyan-300 font-semibold hover:opacity-85'
+      : 'px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] font-medium hover:opacity-85';
+  }
+  showToast(
+    STATE.showColliders ? '📦 3D 碰撞体线框已开启' : '📦 3D 碰撞体线框已隐藏',
+    STATE.showColliders ? '青色/金色边框代表所有建筑物、树干、石棺与栏杆的实体3D碰撞范围。' : '已恢复纯净画面。',
+    'sky'
+  );
+}
+
+function toggleStudioSpin() {
+  STUDIO.autoSpin = !STUDIO.autoSpin;
+  document.getElementById('autoSpinBtn').textContent = `🔄 自动旋转: ${STUDIO.autoSpin ? '开' : '关'}`;
+}
+
+function toggleSound() {
+  const on = toggleAudioState();
+  document.getElementById('soundToggleBtn').textContent = `音效: ${on ? '开' : '关'}`;
+}
+
+function drawAvatarIcon() {
+  const cv = document.getElementById('avatarCanvas');
+  if (!cv) return;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#0f172a'; c.fillRect(0, 0, 40, 40);
+  c.fillStyle = STATE.activeChar === 'child' ? '#ec4899' : STATE.heroRobe;
+  c.fillRect(10, 22, 20, 16);
+  c.fillStyle = '#fcd5b5'; c.fillRect(13, 10, 14, 13);
+  c.fillStyle = '#18181b'; c.fillRect(12, 7, 16, 5);
+  c.fillStyle = '#f59e0b'; c.fillRect(17, 4, 6, 4);
+  c.fillStyle = '#0f172a'; c.fillRect(16, 15, 2, 2); c.fillRect(22, 15, 2, 2);
+}
+
+function updateAllUI() {
+  if (!DATA) return;
+  const isChild = STATE.activeChar === 'child';
+  document.getElementById('heroTitle').textContent = isChild
+    ? `${STATE.child.name} · 3D灵童子号`
+    : `凡乡少年 · ${STATE.realm === 0 ? '凡人境' : '感气境'}`;
+  document.getElementById('hudName').textContent = isChild ? STATE.child.name : '凡乡少年';
+  document.getElementById('roleBadge').textContent = isChild ? '子号 · 3D灵童' : '主号 · 3D模型';
+  document.getElementById('solarTermBadge').textContent = `节气：${getSolar().name}（${getSolar().label}）`;
+  document.getElementById('baguaLabel').textContent = `先天八卦：${getBagua().name}`;
+  document.getElementById('realmFormulaLabel').textContent = `组合数：${STATE.realm >= 1 ? '1（已开丹田）' : '0（待开丹田）'}`;
+  document.getElementById('worldProgressLabel').textContent = `探索微域：${STATE.explored}/360`;
+  document.getElementById('qiVal').textContent = Math.floor(STATE.qi);
+  document.getElementById('stoneVal').textContent = Math.floor(STATE.stone);
+  document.getElementById('intelVal').textContent = `${STATE.intel}%`;
+  document.getElementById('breakItemVal').textContent = STATE.breakItems;
+  document.getElementById('achCount').textContent = STATE.achievements.size;
+  document.getElementById('switchCharBtn').classList.toggle('hidden', !STATE.child);
+  document.getElementById('potionBtn').classList.toggle('hidden', STATE.village.potions <= 0);
+  document.getElementById('potionBtn').textContent = `💊 回血丹×${STATE.village.potions} [H]`;
+
+  // Weapons Grid
+  const wGrid = document.getElementById('weaponGrid');
+  wGrid.innerHTML = DATA.weapons.map(w => `
+    <button onclick="selectWeapon('${w.id}')" class="p-1.5 rounded-lg text-left text-xs border transition ${w.id === STATE.weaponId ? 'bg-[var(--primary)]/20 border-[var(--primary)] font-bold' : 'bg-[var(--content)] border-[var(--border)]'}">
+      <div class="flex justify-between"><span>${w.name}</span><span class="opacity-75">${w.cat}</span></div>
+      <div class="text-[11px] font-mono opacity-80">熟 ${Math.floor(STATE.mastery[w.id])}/90</div>
+    </button>
+  `).join('');
+  const cw = getWeapon();
+  const cm = STATE.mastery[cw.id];
+  document.getElementById('curWeaponName').textContent = `${cw.name} · 熟练度`;
+  document.getElementById('curWeaponMastery').textContent = `${Math.floor(cm)} / 90`;
+  document.getElementById('masteryBar').style.width = `${(cm / 90) * 100}%`;
+  document.getElementById('weaponStageLabel').textContent = cm >= 90 ? '炉火纯青（天限）' : cm >= 60 ? '登堂入室' : cm >= 30 ? '小有所成' : '初窥门径';
+  document.getElementById('weaponTip').textContent = cw.desc + (STATE.village.forgedWeapon ? '（已淬火 +25%伤）' : '');
+
+  // Disha Grid
+  document.getElementById('dishaGrid').innerHTML = DATA.cultivation.dishaSpells.map(s => `
+    <button onclick="selectDisha('${s.id}')" class="px-2 py-1.5 rounded-lg border text-left transition ${s.id === STATE.dishaId ? 'bg-sky-500/20 border-sky-400 font-bold' : 'bg-[var(--content)] border-[var(--border)]'}">
+      <div>${s.name}</div>
+      <div class="text-[10px] opacity-75">灵力 ${s.mp}</div>
+    </button>
+  `).join('');
+
+  // Quest Panel
+  const vq = [
+    { ok: STATE.village.talkedChief, t: '① 古树广场找村长接主线 [F]' },
+    { ok: STATE.village.rice + STATE.village.herb >= 2 || STATE.village.potions >= 2, t: '② 西南稻田/森林采灵谷草药炼丹' },
+    { ok: STATE.village.forgedWeapon, t: `③ 东北矿山挖2铁矿找铁匠锻造 (${STATE.village.ore}/2)` },
+    { ok: STATE.village.boarDefeated, t: '④ 西北迷雾林讨伐狂暴野猪王 → 北山离村' }
+  ];
+  const doneCnt = vq.filter(x => x.ok).length;
+  document.getElementById('ch1Pct').textContent = `${doneCnt}/4`;
+  document.getElementById('questList').innerHTML = vq.map(x => `
+    <li class="${x.ok ? 'text-emerald-400 line-through opacity-80' : 'text-[var(--foreground)]'}">${x.ok ? '✅' : '🔸'} ${x.t}</li>
+  `).join('');
+
+  // Studio UI
+  document.getElementById('studioModelTitle').textContent = STUDIO_MODELS.find(m => m.id === STUDIO.model)?.name || '3D 模型';
+  document.getElementById('studioModelGrid').innerHTML = STUDIO_MODELS.map(m => `
+    <button onclick="STUDIO.model='${m.id}'; updateAllUI();" class="px-2 py-1.5 rounded-lg border text-left ${STUDIO.model === m.id ? 'bg-[var(--primary)] text-white border-transparent font-bold' : 'bg-[var(--content)] border-[var(--border)]'}">${m.name}</button>
+  `).join('');
+  document.getElementById('studioAnimGrid').innerHTML = STUDIO_ANIMS.map(a => `
+    <button onclick="STUDIO.anim='${a.id}'; updateAllUI();" class="px-2 py-1.5 rounded-lg border text-center ${STUDIO.anim === a.id ? 'bg-amber-500 text-black border-transparent font-bold' : 'bg-[var(--content)] border-[var(--border)]'}">${a.name}</button>
+  `).join('');
+  document.getElementById('robeColorGrid').innerHTML = DATA.roles.robePresets.map(p => `
+    <button onclick="STATE.heroRobe='${p.color}'; updateAllUI();" class="px-2 py-1 rounded-md border flex items-center gap-1.5 ${STATE.heroRobe === p.color ? 'border-amber-400 ring-1 ring-amber-400' : 'border-[var(--border)] bg-[var(--content)]'}">
+      <span class="w-3 h-3 rounded-full inline-block" style="background:${p.color}"></span><span>${p.name}</span>
+    </button>
+  `).join('');
+  document.getElementById('studioWeaponGrid').innerHTML = DATA.weapons.map(w => `
+    <button onclick="selectWeapon('${w.id}')" class="px-2 py-1.5 rounded-lg border ${w.id === STATE.weaponId ? 'bg-[var(--primary)] text-white border-transparent font-bold' : 'bg-[var(--content)] border-[var(--border)]'}">${w.name}</button>
+  `).join('');
+
+  // Cultivation UI
+  document.getElementById('dantianElemGrid').innerHTML = DATA.cultivation.dantianElems.map(e => `
+    <button onclick="selectDantianElem('${e.id}')" class="p-1.5 rounded-lg border text-center ${e.id === STATE.dantianElem ? 'border-amber-400 bg-amber-500/15 font-bold' : 'border-[var(--border)] bg-[var(--content)]'}">
+      <div class="w-3 h-3 rounded-full mx-auto mb-1" style="background:${e.color}"></div>
+      <div>${e.name}</div>
+    </button>
+  `).join('');
+  document.getElementById('acupointText').textContent = `${STATE.acupoints} / 360`;
+  document.getElementById('acupointBar').style.width = `${(STATE.acupoints / 360) * 100}%`;
+  document.getElementById('purityText').textContent = `${STATE.purity} / ${STATE.purityCap}`;
+  document.getElementById('purityBar').style.width = `${STATE.purity}%`;
+  document.getElementById('breakCountInline').textContent = STATE.breakItems;
+  const bg = getBagua();
+  document.getElementById('baguaDetail').textContent = `${bg.name} · ${bg.desc}`;
+  document.getElementById('statBars').innerHTML = [
+    ['攻击', bg.atk], ['体魄', bg.def], ['身法', bg.spd], ['灵识', bg.spi]
+  ].map(([k, v]) => `
+    <div class="p-2 rounded bg-[var(--card)] border border-[var(--border)]">
+      <div class="flex justify-between"><span>${k}</span><span class="font-mono font-bold">${v}/90</span></div>
+      <div class="w-full h-1.5 bg-[var(--content)] rounded-full mt-1 overflow-hidden"><div class="h-full bg-sky-400" style="width:${(v / 90) * 100}%"></div></div>
+    </div>
+  `).join('');
+  document.getElementById('realmTree').innerHTML = DATA.cultivation.realmTree.map(rt => `
+    <div class="p-2 rounded-lg border ${rt.r === STATE.realm ? 'bg-[var(--primary)]/15 border-[var(--primary)]' : 'bg-[var(--content)] border-[var(--border)] opacity-85'}">
+      <div class="flex justify-between font-bold"><span>${rt.name}</span><span class="text-amber-400 font-mono">${rt.combo}</span></div>
+      <div class="text-[var(--muted-foreground)] mt-0.5">${rt.desc}</div>
+    </div>
+  `).join('');
+
+  // Lineage UI
+  document.getElementById('mentorStatus').textContent = STATE.mentorJoined ? '已拜师 (+35%熟练)' : '未拜师';
+  document.getElementById('mentorBtn').disabled = STATE.mentorJoined;
+  document.getElementById('partnerAffinity').textContent = `羁绊 ${STATE.partnerAffinity} / 100`;
+  document.getElementById('childActiveTag').textContent = STATE.child ? '已诞育' : '尚未诞育';
+  document.getElementById('childEmptyBox').classList.toggle('hidden', !!STATE.child);
+  document.getElementById('childInfoBox').classList.toggle('hidden', !STATE.child);
+  if (STATE.child) {
+    document.getElementById('childNameLabel').textContent = `${STATE.child.name} · 3D灵童`;
+    document.getElementById('childBaguaLabel').textContent = STATE.child.bagua;
+    document.getElementById('childExpVal').textContent = STATE.child.exp;
+    document.getElementById('childLootVal').textContent = STATE.child.loot;
+  }
+
+  // Achievements UI
+  document.getElementById('achSummaryBadge').textContent = `已解锁 ${STATE.achievements.size} / 17`;
+  document.getElementById('achievementGrid').innerHTML = DATA.cultivation.achievements.map(a => {
+    const unlocked = STATE.achievements.has(a.id);
+    return `
+      <div class="p-2.5 rounded-xl border ${unlocked ? 'bg-amber-500/15 border-amber-400' : 'bg-[var(--content)] border-[var(--border)] opacity-75'}">
+        <div class="flex justify-between text-xs font-bold"><span>${unlocked ? '🏆' : '🔒'} ${a.name}</span><span class="text-[10px] opacity-75">${a.type === 'main' ? '主线' : '人生'}</span></div>
+        <div class="text-xs text-[var(--muted-foreground)] mt-1">「${a.quote}」</div>
+      </div>
+    `;
+  }).join('');
+
+  if (STATE.tab === 'map') updateMapDetail();
+  drawAvatarIcon();
+}
+
+function selectWeapon(id) { STATE.weaponId = id; playSfx('slash'); updateAllUI(); }
+function selectDisha(id) { STATE.dishaId = id; playSfx('chime'); updateAllUI(); }
+
+// ==================== INPUT BINDINGS ====================
+function setupInputs() {
+  window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    keys[k] = true;
+    if (STATE.tab !== 'combat') return;
+    if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+    if (k === 'j') triggerAttack();
+    else if (k === ' ') triggerJump();
+    else if (k === 'f') triggerInteract();
+    else if (k === 'shift') triggerDodge();
+    else if (k === 'k') triggerTiangang();
+    else if (k === 'l') triggerDisha();
+    else if (k === 'h') useHealPotion();
+    else if (k === 'c') toggleColliders();
+  });
+  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+  fxCanvas.addEventListener('contextmenu', e => { e.preventDefault(); triggerDodge(); });
+  fxCanvas.addEventListener('pointerdown', e => {
+    ensureAudio();
+    if (e.button === 2) { triggerDodge(); return; }
+    const rect = fxCanvas.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width;
+    const ny = (e.clientY - rect.top) / rect.height;
+
+    if (STATE.arena === 'home' && buildMode) {
+      const lx = nx * W, ly = ny * H;
+      const costs = { herb: 10, tower: 18, thunder: 25 };
+      if (STATE.stone < costs[buildMode]) { showToast('灵石不足', `建造需 ${costs[buildMode]} 灵石。`, 'rose'); return; }
+      STATE.stone -= costs[buildMode];
+      structures.push({ type: buildMode, x: lx, y: ly, cd: 0 });
+      refreshColliders();
+      playSfx('chime');
+      updateAllUI();
+      return;
+    }
+
+    // Raycast-free quick directional click-to-move relative to screen center
+    const dx = nx - 0.5, dy = ny - 0.5;
+    if (Math.hypot(dx, dy) > 0.05) {
+      const cy = Math.cos(STATE.camYaw), sy = Math.sin(STATE.camYaw);
+      const wxDir = dx * cy - dy * sy;
+      const wzDir = dx * sy + dy * cy;
+      const distUnits = STATE.arena === 'village' ? 280 : 190;
+      player.moveTarget = { x: player.x + wxDir * distUnits, y: player.y + wzDir * distUnits };
+    } else {
+      triggerAttack();
+    }
+  });
+
+  // 3D Studio mouse orbit
+  const sc = document.getElementById('studioCanvas');
+  sc.addEventListener('pointerdown', e => { STUDIO.dragging = true; STUDIO.lastX = e.clientX; STUDIO.lastY = e.clientY; });
+  window.addEventListener('pointermove', e => {
+    if (!STUDIO.dragging) return;
+    STUDIO.yaw -= (e.clientX - STUDIO.lastX) * 0.012;
+    STUDIO.pitch = Math.max(-0.2, Math.min(1.1, STUDIO.pitch + (e.clientY - STUDIO.lastY) * 0.01));
+    STUDIO.lastX = e.clientX; STUDIO.lastY = e.clientY;
+  });
+  window.addEventListener('pointerup', () => { STUDIO.dragging = false; });
+  sc.addEventListener('wheel', e => {
+    e.preventDefault();
+    STUDIO.zoom = Math.max(2.4, Math.min(8.8, STUDIO.zoom + e.deltaY * 0.004));
+  }, { passive: false });
+
+  // World Map click
+  mapCanvas.addEventListener('click', e => {
+    const rect = mapCanvas.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width) * W;
+    const my = ((e.clientY - rect.top) / rect.height) * H;
+    for (const r of DATA.worldMap.regions) {
+      if (Math.hypot(mx - r.x, my - r.y) <= r.r) {
+        STATE.selectedRegionId = r.id;
+        renderWorldMap();
+        updateMapDetail();
+        break;
+      }
+    }
+  });
+}
+
+// ==================== BOOTSTRAP ====================
+let lastTs = 0;
+function loop(ts) {
+  const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
+  lastTs = ts;
+  updateArena(dt);
+  renderArena3D();
+  renderStudio3D(dt);
+  requestAnimationFrame(loop);
+}
+
+// Expose UI handlers globally for inline HTML onclick attributes
+Object.assign(window, {
+  STATE, STUDIO,
+  enterArena, switchTab, cycleCameraMode, toggleColliders,
+  triggerAttack, triggerJump, triggerInteract, triggerDodge, triggerTiangang, triggerDisha,
+  useHealPotion, guideToVillageObjective,
+  selectBuild, startHomeWave, extractTomb,
+  selectWeapon, selectDisha,
+  toggleStudioSpin, exportCurrentModelOBJ,
+  advanceSolarTerm, gatherIntel,
+  selectDantianElem, openAcupoints, refinePurity, attemptForceBreak, attemptDestinyBreak, rerollBagua,
+  apprenticeMentor, bondPartner, createChildHeir, toggleActiveCharacter, switchToChildAndPlay, childReturnHome,
+  toggleSound, updateAllUI,
+  getPhysicsState: () => {
+    const [wx, , wz] = to3D(player.x, player.y, 0);
+    return {
+      arena: STATE.arena,
+      wx: +wx.toFixed(2),
+      wy: +player.wy.toFixed(2),
+      wz: +wz.toFixed(2),
+      supportY: +player.supportY.toFixed(2),
+      groundY: +getTerrainY(STATE.arena, wx, wz).toFixed(2),
+      h: +player.h.toFixed(2),
+      colliders: activeColliders.length,
+      showColliders: STATE.showColliders
+    };
+  }
+});
+
+async function bootstrap() {
+  const overlay = document.getElementById('loadingOverlay');
+  const statusEl = document.getElementById('loadingStatus');
+  try {
+    DATA = await loadGameData();
+    combatRenderer = new Renderer3D(document.getElementById('glCanvas'));
+    studioRenderer = new Renderer3D(document.getElementById('studioCanvas'));
+    combatBatch = new MeshBatch(5200);
+    studioBatch = new MeshBatch(2500);
+    fxCanvas = document.getElementById('fxCanvas');
+    fxCtx = fxCanvas.getContext('2d');
+    mapCanvas = document.getElementById('mapCanvas');
+    mapCtx = mapCanvas.getContext('2d');
+
+    document.getElementById('engineBadge').textContent = combatRenderer.isWebGL ? 'WebGL 3D · 模块化' : '3D软光栅';
+
+    setupInputs();
+    initVillageWorld();
+    enterArena('village');
+    updateAllUI();
+    if (overlay) overlay.classList.add('hidden');
+    requestAnimationFrame(loop);
+  } catch (err) {
+    console.error(err);
+    if (statusEl) {
+      statusEl.innerHTML = `<div class="text-rose-400 font-bold mb-1">JSON 数据加载失败</div>
+        <div class="text-xs text-slate-300 leading-relaxed">浏览器禁止直接双击 <code>file://</code> 读取外部 JSON 文件。<br/>请使用本地服务器（如 <code>python3 -m http.server 8000</code>）或通过 GitHub Pages 访问。<br/><span class="opacity-70">${err.message}</span></div>`;
+    }
+  }
+}
+
+bootstrap();

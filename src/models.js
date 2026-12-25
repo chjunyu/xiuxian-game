@@ -1,34 +1,57 @@
-// Data-Driven 3D Models Builder (reads from Role/, plant/, building/, monster/ JSON configs)
+// Realistic Sculpted 3D Models Builder (reads from Role/, plant/, building/, monster/ JS configs)
+// Uses smooth spheres, tapered cylinders/cones, and pitched Chinese roofs for lifelike proportions
 (function () {
 const { getTerrainY } = window.XX;
 
 function buildWeapon3D(batch, weaponId) {
   batch.push();
   if (weaponId === 'sword') {
-    batch.box(0.08, 0.28, 0.08, '#451a03', 0, -0.05, 0);
-    batch.box(0.11, 0.07, 0.11, '#f59e0b', 0, -0.20, 0, 0.2);
-    batch.box(0.32, 0.07, 0.10, '#fbbf24', 0, 0.11, 0, 0.25);
-    batch.box(0.11, 0.92, 0.04, '#38bdf8', 0, 0.60, 0, 0.55);
-    batch.box(0.06, 0.22, 0.03, '#e0f2fe', 0, 1.12, 0, 0.8);
+    // Wrapped cylindrical grip + jade/gold pommel
+    batch.cylinder(0.036, 0.040, 0.28, '#3b1c0a', 0, -0.05, 0, 0, 8);
+    batch.sphere(0.058, 0.058, 0.058, '#eab308', 0, -0.21, 0, 0.15, 8, 5);
+    // Sculpted bronze/gold winged crossguard
+    batch.box(0.32, 0.055, 0.08, '#d97706', 0, 0.10, 0, 0.18);
+    batch.sphere(0.045, 0.045, 0.045, '#fbbf24', -0.17, 0.11, 0, 0.2, 6, 4);
+    batch.sphere(0.045, 0.045, 0.045, '#fbbf24',  0.17, 0.11, 0, 0.2, 6, 4);
+    // Forged steel tapered blade with glowing frost fuller
+    batch.push();
+    batch.scale(1.0, 1.0, 0.28);
+    batch.cylinder(0.042, 0.070, 0.94, '#cbd5e1', 0, 0.60, 0, 0.20, 6);
+    batch.cylinder(0.002, 0.042, 0.26, '#e0f2fe', 0, 1.20, 0, 0.45, 6);
+    batch.pop();
+    batch.box(0.025, 0.88, 0.028, '#38bdf8', 0, 0.58, 0, 0.65);
   } else if (weaponId === 'blade') {
-    batch.box(0.09, 0.34, 0.09, '#3f1d0b', 0, -0.06, 0);
-    batch.box(0.24, 0.08, 0.12, '#d97706', 0, 0.12, 0);
-    batch.box(0.22, 0.95, 0.06, '#475569', 0.04, 0.62, 0);
-    batch.box(0.08, 0.92, 0.04, '#f97316', -0.08, 0.62, 0, 0.65);
-    batch.box(0.26, 0.16, 0.05, '#fb923c', 0.03, 1.12, 0, 0.5);
+    // Broad Dao sabre with ring pommel
+    batch.cylinder(0.042, 0.046, 0.34, '#3f1d0b', 0, -0.06, 0, 0, 8);
+    batch.sphere(0.065, 0.065, 0.04, '#b45309', 0, -0.25, 0, 0.1, 8, 5);
+    batch.cylinder(0.11, 0.12, 0.05, '#d97706', 0, 0.12, 0, 0.15, 8);
+    batch.box(0.19, 0.94, 0.045, '#475569', 0.04, 0.61, 0, 0.10);
+    batch.box(0.07, 0.92, 0.024, '#f97316', -0.07, 0.61, 0, 0.55);
+    batch.push();
+    batch.translate(0.01, 1.12, 0);
+    batch.rotateZ(0.28);
+    batch.box(0.22, 0.20, 0.032, '#fb923c', 0, 0, 0, 0.45);
+    batch.pop();
   } else if (weaponId === 'spear') {
-    batch.box(0.07, 1.65, 0.07, '#78350f', 0, 0.42, 0);
-    batch.box(0.16, 0.14, 0.16, '#ef4444', 0, 1.24, 0, 0.25);
-    batch.box(0.14, 0.34, 0.06, '#e2e8f0', 0, 1.48, 0, 0.5);
-    batch.box(0.07, 0.18, 0.04, '#facc15', 0, 1.72, 0, 0.7);
+    // Tapered hardwood shaft + crimson silk tassel + leaf-shaped steel spearhead
+    batch.cylinder(0.032, 0.038, 1.66, '#6b3410', 0, 0.42, 0, 0, 8);
+    batch.cylinder(0.052, 0.046, 0.10, '#d97706', 0, 1.25, 0, 0.2, 8);
+    batch.cylinder(0.045, 0.135, 0.24, '#dc2626', 0, 1.13, 0, 0.18, 8);
+    batch.push();
+    batch.scale(1.0, 1.0, 0.32);
+    batch.cylinder(0.078, 0.042, 0.18, '#e2e8f0', 0, 1.38, 0, 0.35, 6);
+    batch.cylinder(0.002, 0.078, 0.34, '#f8fafc', 0, 1.64, 0, 0.55, 6);
+    batch.pop();
   } else {
-    batch.box(0.08, 0.18, 0.06, '#334155', 0, 0.05, 0);
-    for (let i = -2; i <= 2; i++) {
+    // Iron-ribbed painted folding fan
+    batch.cylinder(0.032, 0.038, 0.18, '#1e293b', 0, 0.05, 0, 0, 8);
+    for (let i = -3; i <= 3; i++) {
       batch.push();
-      batch.translate(0, 0.14, 0);
-      batch.rotateZ(i * 0.28);
-      batch.box(0.14, 0.54, 0.03, i % 2 === 0 ? '#9333ea' : '#c084fc', 0, 0.26, 0, 0.35);
-      batch.box(0.15, 0.08, 0.04, '#fbbf24', 0, 0.52, 0, 0.45);
+      batch.translate(0, 0.13, 0);
+      batch.rotateZ(i * 0.22);
+      batch.cylinder(0.012, 0.014, 0.56, '#334155', 0, 0.28, 0, 0.1, 6);
+      batch.box(0.11, 0.36, 0.018, i % 2 === 0 ? '#7e22ce' : '#a855f7', 0, 0.36, 0, 0.28);
+      batch.box(0.12, 0.05, 0.024, '#fbbf24', 0, 0.54, 0, 0.38);
       batch.pop();
     }
   }
@@ -51,137 +74,231 @@ function buildHumanoid3D(batch, opts) {
   } = opts;
 
   const sc = roleDef ? roleDef.scale : (isChild ? 0.78 : 1.0);
-  const headScale = roleDef ? roleDef.headScale : (isChild ? 1.18 : 1.0);
+  const headScale = roleDef ? roleDef.headScale : (isChild ? 1.14 : 1.0);
   const robe = scorched ? '#292524' : (robeColor || (roleDef ? roleDef.defaultRobeColor : '#2563eb'));
+  const robeDark = scorched ? '#1c1917' : '#1e293b';
   const trim = roleDef ? roleDef.trimColor : (isChild ? '#fbcfe8' : '#e2e8f0');
-  const belt = roleDef ? roleDef.beltColor : '#f59e0b';
-  const skin = scorched ? '#78716c' : (roleDef ? roleDef.skinColor : '#fcd5b5');
-  const hair = roleDef ? roleDef.hairColor : '#18181b';
+  const belt = roleDef ? roleDef.beltColor : '#d97706';
+  const skin = scorched ? '#78716c' : (roleDef ? roleDef.skinColor : '#f5cba7');
+  const hair = roleDef ? roleDef.hairColor : '#171717';
 
-  let bob = Math.sin(time * 4.0) * 0.03;
-  let torsoLean = 0.04, torsoTwist = 0, legL = 0, legR = 0;
-  let armL = -0.15, armR = -0.35, armRSpread = 0.12, weaponPitch = 0.75;
-  let ribbonSwing = Math.sin(time * 3.5) * 0.12;
+  let bob = Math.sin(time * 3.6) * 0.022;
+  let torsoLean = 0.03, torsoTwist = 0;
+  let legL = 0, legR = 0, kneeL = 0.06, kneeR = 0.06;
+  let armL = -0.10, elbowL = -0.22, armR = -0.26, elbowR = -0.35, armRSpread = 0.14, weaponPitch = 0.85;
+  let ribbonSwing = Math.sin(time * 3.2) * 0.10;
 
   if (pose === 'run') {
-    const cyc = time * 11.5;
-    bob = Math.abs(Math.sin(cyc)) * 0.12;
-    torsoLean = 0.24; legL = Math.sin(cyc) * 0.78; legR = -Math.sin(cyc) * 0.78;
-    armL = -Math.sin(cyc) * 0.65; armR = Math.sin(cyc) * 0.45 - 0.35;
-    ribbonSwing = 0.55 + Math.sin(cyc * 2) * 0.15;
+    const cyc = time * 11.0;
+    bob = Math.abs(Math.sin(cyc)) * 0.09;
+    torsoLean = 0.22;
+    legL = Math.sin(cyc) * 0.72; legR = -Math.sin(cyc) * 0.72;
+    kneeL = Math.max(0.05, -Math.cos(cyc) * 0.65);
+    kneeR = Math.max(0.05,  Math.cos(cyc) * 0.65);
+    armL = -Math.sin(cyc) * 0.60; elbowL = -0.45;
+    armR = Math.sin(cyc) * 0.42 - 0.30; elbowR = -0.50;
+    ribbonSwing = 0.58 + Math.sin(cyc * 2) * 0.14;
   } else if (pose === 'slash') {
     const sw = Math.sin(posePhase * Math.PI);
-    bob = 0.06; torsoLean = 0.28; torsoTwist = -0.75 + posePhase * 1.65;
-    armR = -1.6 + posePhase * 2.2; armRSpread = 0.35 + sw * 0.45; weaponPitch = 1.25;
-    armL = -0.6; legL = 0.45; legR = -0.35; ribbonSwing = 0.75;
+    bob = 0.04; torsoLean = 0.24; torsoTwist = -0.72 + posePhase * 1.55;
+    armR = -1.55 + posePhase * 2.15; elbowR = -0.25; armRSpread = 0.32 + sw * 0.45; weaponPitch = 1.25;
+    armL = -0.55; elbowL = -0.45; legL = 0.42; legR = -0.35; kneeL = 0.30; ribbonSwing = 0.78;
   } else if (pose === 'charge') {
-    bob = -0.05 + Math.sin(time * 24) * 0.02; torsoLean = -0.12; torsoTwist = -0.45;
-    armR = -2.35; armL = -1.75; weaponPitch = 0.45; legL = 0.35; legR = -0.35;
+    bob = -0.05 + Math.sin(time * 22) * 0.015; torsoLean = -0.10; torsoTwist = -0.40;
+    armR = -2.25; elbowR = -0.45; armL = -1.65; elbowL = -0.5; weaponPitch = 0.48; legL = 0.32; legR = -0.32; kneeL = 0.28; kneeR = 0.22;
   } else if (pose === 'dodge') {
-    bob = 0.38; torsoLean = 0.52; legL = -0.65; legR = 0.55; armL = 0.75; armR = 0.65; ribbonSwing = 1.1;
+    bob = 0.30; torsoLean = 0.48; legL = -0.60; legR = 0.50; kneeL = 0.65; kneeR = 0.35; armL = 0.65; armR = 0.55; ribbonSwing = 1.15;
   } else if (pose === 'jump') {
-    bob = 0.08; torsoLean = 0.16; legL = -0.98; legR = 0.48;
-    armL = -0.82; armR = -0.58; armRSpread = 0.38; weaponPitch = 0.95; ribbonSwing = 1.25;
+    bob = 0.06; torsoLean = 0.14; legL = -0.88; kneeL = 0.95; legR = 0.38; kneeR = 0.35;
+    armL = -0.75; elbowL = -0.45; armR = -0.55; elbowR = -0.35; armRSpread = 0.35; weaponPitch = 0.95; ribbonSwing = 1.25;
   } else if (pose === 'double_jump') {
-    bob = 0.12; torsoLean = 0.28; torsoTwist = posePhase * Math.PI * 2;
-    legL = -1.15; legR = -0.65; armL = -1.05; armR = -0.95; armRSpread = 0.52; weaponPitch = 1.1; ribbonSwing = 1.45;
+    bob = 0.10; torsoLean = 0.24; torsoTwist = posePhase * Math.PI * 2;
+    legL = -1.05; kneeL = 1.1; legR = -0.55; kneeR = 0.75; armL = -0.95; armR = -0.88; armRSpread = 0.48; weaponPitch = 1.1; ribbonSwing = 1.45;
   } else if (pose === 'plunge') {
-    bob = 0; torsoLean = 0.40; legL = -0.45; legR = 0.55;
-    armL = -2.0; armR = -2.55; armRSpread = 0.18; weaponPitch = 0.25; ribbonSwing = 1.5;
+    bob = 0; torsoLean = 0.36; legL = -0.42; kneeL = 0.55; legR = 0.48; kneeR = 0.30;
+    armL = -1.95; armR = -2.45; armRSpread = 0.16; weaponPitch = 0.28; ribbonSwing = 1.5;
   }
 
   batch.push();
   batch.scale(sc, sc, sc);
 
-  const shScale = Math.max(0.42, 1 - airHeight * 0.14);
-  batch.box(0.88 * shScale, 0.02, 0.88 * shScale, '#090d16', 0, 0.015 - airHeight / sc, 0);
+  // Soft circular ground contact shadow
+  const shScale = Math.max(0.40, 1 - airHeight * 0.14);
+  batch.cylinder(0.42 * shScale, 0.42 * shScale, 0.018, '#0b1120', 0, 0.012 - airHeight / sc, 0, 0, 10);
 
-  batch.translate(0, 0.72 + bob, 0);
+  // Pelvis pivot at natural human hip height (0.86m)
+  batch.translate(0, 0.86 + bob, 0);
   batch.rotateY(torsoTwist);
 
-  for (const [side, ang] of [[-1, legL], [1, legR]]) {
+  // Pelvis / hip core
+  batch.sphere(0.18, 0.12, 0.14, robeDark, 0, 0.0, 0, 0, 8, 5);
+
+  // Articulated 2-segment Legs (Thigh -> Knee -> Calf -> Sculpted Boot)
+  for (const [side, hipAng, kneeAng] of [[-1, legL, kneeL], [1, legR, kneeR]]) {
     batch.push();
-    batch.translate(side * 0.17, -0.06, 0);
-    batch.rotateX(ang);
-    batch.box(0.20, 0.44, 0.22, '#1e293b', 0, -0.22, 0);
-    batch.box(0.22, 0.22, 0.28, '#0f172a', 0, -0.52, 0.04);
+    batch.translate(side * 0.115, -0.03, 0);
+    batch.rotateX(hipAng);
+    // Thigh
+    batch.cylinder(0.088, 0.072, 0.40, '#1e293b', 0, -0.20, 0, 0, 8);
+    // Knee joint
+    batch.translate(0, -0.40, 0);
+    batch.sphere(0.070, 0.068, 0.072, '#1e293b', 0, 0, 0, 0, 7, 4);
+    batch.rotateX(kneeAng);
+    // Calf + cloth shin wrap
+    batch.cylinder(0.068, 0.052, 0.36, '#0f172a', 0, -0.18, 0, 0, 8);
+    // Sculpted traditional cloth/leather boot
+    batch.cylinder(0.056, 0.058, 0.08, '#171717', 0, -0.37, 0.01, 0, 8);
+    batch.sphere(0.058, 0.044, 0.105, '#171717', 0, -0.41, 0.048, 0, 8, 4);
+    batch.box(0.11, 0.025, 0.21, '#e2e8f0', 0, -0.445, 0.042); // white cloth boot sole
     batch.pop();
   }
 
+  // Torso + Layered Xianxia Hanfu Robe
   batch.push();
   batch.rotateX(torsoLean);
-  batch.box(0.56, 0.68, 0.32, robe, 0, 0.34, 0);
-  batch.box(0.32, 0.24, 0.34, trim, 0, 0.54, 0.01);
-  batch.box(0.14, 0.48, 0.345, trim, 0.06, 0.36, 0.015);
-  batch.box(0.60, 0.11, 0.36, belt, 0, 0.14, 0, 0.18);
-  batch.box(0.10, 0.18, 0.06, '#34d399', -0.16, 0.02, 0.20, 0.45);
+
+  // Sculpted lower waist + upper chest (natural V-taper)
   batch.push();
-  batch.translate(0, 0.08, -0.16);
-  batch.rotateX(0.18 + ribbonSwing * 0.4);
-  batch.box(0.50, 0.44, 0.07, robe, 0, -0.22, 0);
-  batch.box(0.52, 0.07, 0.08, trim, 0, -0.44, 0);
+  batch.scale(1.0, 1.0, 0.68);
+  batch.cylinder(0.20, 0.155, 0.24, robe, 0, 0.14, 0, 0, 10); // waist
+  batch.cylinder(0.245, 0.198, 0.34, robe, 0, 0.42, 0, 0, 10); // ribcage/chest
+  batch.sphere(0.235, 0.10, 0.21, robe, 0, 0.56, 0, 0, 10, 5); // shoulder collar slope
   batch.pop();
 
-  // Head
+  // White inner cross-collar (交领) & diagonal robe lapel resting cleanly over chest contour
   batch.push();
-  batch.translate(0, 0.72, 0);
+  batch.translate(0, 0.48, 0.156);
+  batch.rotateZ(0.46);
+  batch.box(0.048, 0.28, 0.028, trim, -0.055, 0.02, 0);
+  batch.pop();
+  batch.push();
+  batch.translate(0, 0.48, 0.160);
+  batch.rotateZ(-0.46);
+  batch.box(0.048, 0.30, 0.028, trim, 0.055, 0.01, 0);
+  batch.pop();
+
+  // Sculpted embroidered gold sash belt + jade pendant (玉佩)
+  batch.push();
+  batch.scale(1.0, 1.0, 0.72);
+  batch.cylinder(0.185, 0.185, 0.105, belt, 0, 0.13, 0, 0.12, 10);
+  batch.pop();
+  batch.sphere(0.048, 0.068, 0.024, '#10b981', -0.11, -0.02, 0.15, 0.32, 8, 5); // jade pendant
+  batch.cylinder(0.012, 0.028, 0.14, '#ef4444', -0.11, -0.13, 0.15, 0.1, 6); // red tassel
+
+  // Flowing front & back robe hem panels (下摆)
+  batch.push();
+  batch.translate(0, 0.09, 0.12);
+  batch.rotateX(-0.10 - Math.max(0, legL, legR) * 0.45);
+  batch.box(0.24, 0.44, 0.035, robe, 0, -0.22, 0);
+  batch.box(0.25, 0.045, 0.040, trim, 0, -0.43, 0);
+  batch.pop();
+
+  batch.push();
+  batch.translate(0, 0.09, -0.13);
+  batch.rotateX(0.14 + ribbonSwing * 0.42);
+  batch.box(0.32, 0.48, 0.040, robe, 0, -0.24, 0);
+  batch.box(0.33, 0.05, 0.045, trim, 0, -0.47, 0);
+  batch.pop();
+
+  // Slender Neck + Sculpted Realistic Head
+  batch.push();
+  batch.translate(0, 0.62, 0);
+  batch.rotateX(-torsoLean * 0.55);
+  batch.cylinder(0.064, 0.072, 0.12, skin, 0, 0.05, 0, 0, 8);
+
+  batch.translate(0, 0.11, 0);
   batch.scale(headScale, headScale, headScale);
-  batch.rotateX(-torsoLean * 0.6);
-  batch.box(0.46, 0.46, 0.44, skin, 0, 0.23, 0);
-  batch.box(0.08, 0.07, 0.03, '#0f172a', -0.11, 0.24, 0.225);
-  batch.box(0.08, 0.07, 0.03, '#0f172a',  0.11, 0.24, 0.225);
-  batch.box(0.03, 0.03, 0.035, '#ffffff', -0.10, 0.26, 0.23, 0.5);
-  batch.box(0.03, 0.03, 0.035, '#ffffff',  0.12, 0.26, 0.23, 0.5);
-  batch.box(0.50, 0.16, 0.48, hair, 0, 0.43, -0.02);
-  batch.box(0.50, 0.36, 0.14, hair, 0, 0.26, -0.19);
-  batch.box(0.08, 0.24, 0.12, hair, -0.23, 0.25, 0.04);
-  batch.box(0.08, 0.24, 0.12, hair,  0.23, 0.25, 0.04);
+
+  // Cranium + tapered oval face/jaw + nose + ears
+  batch.sphere(0.145, 0.165, 0.150, skin, 0, 0.155, 0.005, 0, 12, 8);
+  batch.sphere(0.112, 0.100, 0.125, skin, 0, 0.088, 0.022, 0, 10, 6); // tapered chin/jaw
+  batch.sphere(0.020, 0.028, 0.026, skin, 0, 0.138, 0.152, 0, 6, 4); // nose bridge
+  batch.sphere(0.026, 0.042, 0.022, skin, -0.142, 0.145, 0.0, 0, 6, 4); // left ear
+  batch.sphere(0.026, 0.042, 0.022, skin,  0.142, 0.145, 0.0, 0, 6, 4); // right ear
+
+  // Realistic Eyes (sclera + dark iris + specular glint) + Eyebrows
+  for (const s of [-1, 1]) {
+    batch.sphere(0.028, 0.019, 0.015, '#ffffff', s * 0.054, 0.160, 0.136, 0.15, 7, 4);
+    batch.sphere(0.017, 0.017, 0.014, '#0f172a', s * 0.054, 0.160, 0.144, 0, 7, 4);
+    batch.sphere(0.006, 0.006, 0.008, '#ffffff', s * 0.058, 0.165, 0.152, 0.85, 5, 3);
+    batch.box(0.048, 0.012, 0.014, hair, s * 0.056, 0.192, 0.142); // eyebrow
+  }
+  // Subtle mouth
+  batch.box(0.042, 0.009, 0.012, '#c97b63', 0, 0.088, 0.142);
+
+  // Layered Hair Volume + Flowing Side/Back Locks
+  batch.sphere(0.156, 0.155, 0.162, hair, 0, 0.185, -0.018, 0, 12, 7);
+  batch.cylinder(0.032, 0.018, 0.18, hair, -0.130, 0.11, 0.055, 0, 6); // left side lock
+  batch.cylinder(0.032, 0.018, 0.18, hair,  0.130, 0.11, 0.055, 0, 6); // right side lock
+
+  // Flowing long back hair ponytail/cascade
+  batch.push();
+  batch.translate(0, 0.15, -0.13);
+  batch.rotateX(0.18 + ribbonSwing * 0.45);
+  batch.cylinder(0.105, 0.075, 0.34, hair, 0, -0.17, 0, 0, 8);
+  batch.pop();
 
   if (isChild || (roleDef && roleDef.hairStyle === 'twin_buns')) {
-    batch.box(0.16, 0.16, 0.16, hair, -0.26, 0.50, -0.02);
-    batch.box(0.16, 0.16, 0.16, hair,  0.26, 0.50, -0.02);
-    batch.box(0.18, 0.05, 0.18, '#f43f5e', -0.26, 0.44, -0.02, 0.25);
-    batch.box(0.18, 0.05, 0.18, '#f43f5e',  0.26, 0.44, -0.02, 0.25);
+    // Cute Twin Buns (双丸子头) + crimson ties
+    for (const s of [-1, 1]) {
+      batch.sphere(0.068, 0.068, 0.068, hair, s * 0.145, 0.30, -0.01, 0, 8, 6);
+      batch.cylinder(0.058, 0.058, 0.025, '#f43f5e', s * 0.135, 0.26, -0.01, 0.2, 8);
+    }
   } else {
-    batch.box(0.18, 0.18, 0.18, hair, 0, 0.57, -0.03);
-    batch.box(0.22, 0.08, 0.22, '#f59e0b', 0, 0.52, -0.03, 0.25);
-    batch.box(0.38, 0.04, 0.04, '#fde047', 0, 0.57, -0.03, 0.4);
+    // Immortal Topknot + Gold Hair Crown + Hairpin + Dual Silk Ribbons
+    batch.sphere(0.064, 0.072, 0.064, hair, 0, 0.355, -0.018, 0, 8, 6);
+    batch.cylinder(0.072, 0.064, 0.052, '#d97706', 0, 0.325, -0.018, 0.22, 8);
     batch.push();
-    batch.translate(0, 0.45, -0.24);
-    batch.rotateX(0.3 + ribbonSwing);
-    batch.box(0.08, 0.52, 0.04, trim, -0.09, -0.26, 0, 0.15);
-    batch.box(0.08, 0.46, 0.04, trim,  0.09, -0.23, 0, 0.15);
+    batch.translate(0, 0.34, -0.018);
+    batch.rotateZ(Math.PI / 2);
+    batch.cylinder(0.012, 0.012, 0.26, '#fde047', 0, 0, 0, 0.38, 6); // gold hairpin
+    batch.pop();
+    batch.push();
+    batch.translate(0, 0.28, -0.15);
+    batch.rotateX(0.32 + ribbonSwing);
+    batch.box(0.042, 0.46, 0.014, trim, -0.048, -0.23, 0, 0.12);
+    batch.box(0.042, 0.40, 0.014, trim,  0.048, -0.20, 0, 0.12);
     batch.pop();
   }
-  batch.pop();
+  batch.pop(); // end head
 
-  // Left Arm
+  // Left Articulated Arm (Shoulder -> Upper Arm -> Elbow -> Wide Sleeve -> Hand)
   batch.push();
-  batch.translate(-0.37, 0.58, 0);
+  batch.translate(-0.24, 0.52, 0);
   batch.rotateX(armL); batch.rotateZ(-0.14);
-  batch.box(0.20, 0.38, 0.22, robe, 0, -0.18, 0);
-  batch.box(0.22, 0.14, 0.25, trim, 0, -0.36, 0);
-  batch.box(0.14, 0.14, 0.14, skin, 0, -0.46, 0.02);
+  batch.sphere(0.078, 0.078, 0.078, robe, 0, 0, 0, 0, 8, 5);
+  batch.cylinder(0.070, 0.080, 0.25, robe, 0, -0.13, 0, 0, 8);
+  batch.translate(0, -0.25, 0);
+  batch.rotateX(elbowL);
+  batch.cylinder(0.078, 0.105, 0.24, robe, 0, -0.12, 0, 0, 8); // flared hanfu sleeve
+  batch.cylinder(0.065, 0.078, 0.045, trim, 0, -0.24, 0, 0, 8); // cuff
+  batch.sphere(0.048, 0.055, 0.048, skin, 0, -0.28, 0.01, 0, 7, 5); // hand
   batch.pop();
 
-  // Right Arm + 3D Weapon
+  // Right Articulated Arm + 3D Weapon Grip
   batch.push();
-  batch.translate(0.37, 0.58, 0);
+  batch.translate(0.24, 0.52, 0);
   batch.rotateX(armR); batch.rotateZ(armRSpread);
-  batch.box(0.20, 0.38, 0.22, robe, 0, -0.18, 0);
-  batch.box(0.22, 0.14, 0.25, trim, 0, -0.36, 0);
-  batch.box(0.14, 0.14, 0.14, skin, 0, -0.46, 0.02);
-  batch.translate(0, -0.48, 0.06);
+  batch.sphere(0.078, 0.078, 0.078, robe, 0, 0, 0, 0, 8, 5);
+  batch.cylinder(0.070, 0.080, 0.25, robe, 0, -0.13, 0, 0, 8);
+  batch.translate(0, -0.25, 0);
+  batch.rotateX(elbowR);
+  batch.cylinder(0.078, 0.102, 0.24, robe, 0, -0.12, 0, 0, 8);
+  batch.cylinder(0.065, 0.076, 0.045, trim, 0, -0.24, 0, 0, 8);
+  batch.sphere(0.048, 0.055, 0.048, skin, 0, -0.28, 0.015, 0, 7, 5);
+  batch.translate(0, -0.29, 0.035);
   batch.rotateX(weaponPitch);
   buildWeapon3D(batch, weaponId);
   batch.pop();
 
   batch.pop(); // end torso
 
+  // Smooth Glowing Dantian Spirit Orbs
   if (hasDantianOrbs) {
     for (let i = 0; i < 3; i++) {
-      const a = time * 2.4 + (i * Math.PI * 2) / 3;
-      batch.box(0.13, 0.13, 0.13, dantianColor, Math.cos(a) * 0.78, 0.45 + Math.sin(time * 3.5 + i) * 0.12, Math.sin(a) * 0.78, 0.85);
+      const a = time * 2.2 + (i * Math.PI * 2) / 3;
+      const ox = Math.cos(a) * 0.72, oy = 0.42 + Math.sin(time * 3.2 + i) * 0.11, oz = Math.sin(a) * 0.72;
+      batch.sphere(0.072, 0.072, 0.072, dantianColor, ox, oy, oz, 0.85, 8, 5);
     }
   }
   batch.pop();
@@ -189,39 +306,76 @@ function buildHumanoid3D(batch, opts) {
 
 function buildNpc3D(batch, role, npcDefs, time) {
   const def = npcDefs ? npcDefs[role] : null;
-  const bob = Math.sin(time * 2.8) * 0.03;
+  const bob = Math.sin(time * 2.6) * 0.02;
+  const skin = role === 'smith' ? '#d99b66' : '#f5cba7';
+
   batch.push();
-  batch.box(0.86, 0.02, 0.86, '#090d16', 0, 0.015, 0);
-  batch.translate(0, 0.72 + bob, 0);
-  batch.box(0.18, 0.56, 0.20, '#1e293b', -0.15, -0.36, 0);
-  batch.box(0.18, 0.56, 0.20, '#1e293b',  0.15, -0.36, 0);
+  batch.cylinder(0.42, 0.42, 0.018, '#0b1120', 0, 0.012, 0, 0, 10);
+  batch.translate(0, 0.84 + bob, 0);
+
+  // Legs
+  for (const s of [-1, 1]) {
+    batch.cylinder(0.082, 0.062, 0.74, '#1e293b', s * 0.11, -0.40, 0, 0, 8);
+    batch.sphere(0.062, 0.045, 0.10, '#171717', s * 0.11, -0.78, 0.04, 0, 7, 4);
+  }
+
   if (role === 'chief') {
-    batch.box(0.56, 0.70, 0.34, def?.robeColor || '#475569', 0, 0.34, 0);
-    batch.box(0.58, 0.10, 0.36, def?.beltColor || '#f59e0b', 0, 0.16, 0);
-    batch.box(0.44, 0.44, 0.42, '#fcd5b5', 0, 0.92, 0);
-    batch.box(0.48, 0.16, 0.46, def?.hairColor || '#e2e8f0', 0, 1.12, -0.02);
-    batch.box(0.22, 0.28, 0.10, '#f8fafc', 0, 0.74, 0.22);
-    batch.box(0.10, 1.45, 0.10, '#78350f', 0.44, 0.25, 0.18);
-    batch.box(0.18, 0.16, 0.18, '#fbbf24', 0.44, 0.98, 0.18, 0.4);
+    // Elder Chief with wide robes, long white beard, and gnarled walking cane
+    batch.push(); batch.scale(1.0, 1.0, 0.75);
+    batch.cylinder(0.24, 0.28, 0.68, def?.robeColor || '#475569', 0, 0.26, 0, 0, 10);
+    batch.cylinder(0.22, 0.22, 0.09, def?.beltColor || '#d97706', 0, 0.12, 0, 0.12, 10);
+    batch.pop();
+    // Arms
+    batch.cylinder(0.075, 0.10, 0.46, def?.robeColor || '#475569', -0.26, 0.28, 0.03, 0, 8);
+    batch.cylinder(0.075, 0.10, 0.46, def?.robeColor || '#475569',  0.26, 0.28, 0.10, 0, 8);
+    batch.sphere(0.048, 0.048, 0.048, skin, 0.26, 0.04, 0.14, 0, 6, 4);
+    // Head + White Hair + Long Flowing White Beard
+    batch.cylinder(0.062, 0.068, 0.10, skin, 0, 0.64, 0, 0, 8);
+    batch.sphere(0.145, 0.165, 0.148, skin, 0, 0.80, 0, 0, 10, 7);
+    batch.sphere(0.154, 0.145, 0.158, def?.hairColor || '#e2e8f0', 0, 0.84, -0.02, 0, 10, 6);
+    batch.sphere(0.060, 0.060, 0.060, '#e2e8f0', 0, 0.99, -0.02, 0, 8, 5);
+    batch.cylinder(0.055, 0.012, 0.28, '#f8fafc', 0, 0.58, 0.135, 0, 7); // white beard
+    // Gnarled wooden cane with jade gourd finial
+    batch.cylinder(0.030, 0.026, 1.48, '#6b3410', 0.36, -0.08, 0.18, 0, 8);
+    batch.sphere(0.065, 0.085, 0.065, '#eab308', 0.36, 0.70, 0.18, 0.3, 8, 5);
   } else if (role === 'herbalist') {
-    batch.box(0.54, 0.68, 0.32, def?.robeColor || '#15803d', 0, 0.34, 0);
-    batch.box(0.38, 0.44, 0.24, '#a16207', 0, 0.36, -0.26);
-    batch.box(0.32, 0.16, 0.18, '#4ade80', 0, 0.62, -0.26, 0.35);
-    batch.box(0.42, 0.42, 0.40, '#fcd5b5', 0, 0.90, 0);
-    batch.box(0.86, 0.10, 0.86, def?.hatColor || '#d97706', 0, 1.14, 0);
-    batch.box(0.52, 0.14, 0.52, '#b45309', 0, 1.24, 0);
+    // Herbalist with bamboo conical hat (斗笠) & overflowing woven herb basket
+    batch.push(); batch.scale(1.0, 1.0, 0.74);
+    batch.cylinder(0.22, 0.25, 0.66, def?.robeColor || '#15803d', 0, 0.26, 0, 0, 10);
+    batch.pop();
+    batch.cylinder(0.068, 0.082, 0.44, def?.robeColor || '#15803d', -0.25, 0.28, 0, 0, 8);
+    batch.cylinder(0.068, 0.082, 0.44, def?.robeColor || '#15803d',  0.25, 0.28, 0, 0, 8);
+    // Cylindrical woven bamboo basket on back + lush green herbs
+    batch.cylinder(0.17, 0.14, 0.42, '#a16207', 0, 0.34, -0.24, 0, 9);
+    batch.sphere(0.12, 0.10, 0.12, '#4ade80', -0.05, 0.57, -0.24, 0.25, 7, 5);
+    batch.sphere(0.11, 0.09, 0.11, '#22c55e',  0.07, 0.56, -0.22, 0.2, 7, 5);
+    batch.sphere(0.05, 0.05, 0.05, '#fde047',  0.0,  0.65, -0.24, 0.55, 6, 4);
+    // Head + Conical Woven Bamboo Hat (斗笠)
+    batch.cylinder(0.058, 0.065, 0.10, skin, 0, 0.63, 0, 0, 8);
+    batch.sphere(0.140, 0.158, 0.142, skin, 0, 0.78, 0, 0, 10, 7);
+    batch.cylinder(0.02, 0.48, 0.24, def?.hatColor || '#ca8a04', 0, 1.02, 0, 0, 12);
   } else {
-    batch.box(0.68, 0.72, 0.40, def?.robeColor || '#9a3412', 0, 0.34, 0);
-    batch.box(0.56, 0.62, 0.42, def?.apronColor || '#451a03', 0, 0.26, 0.02);
-    batch.box(0.46, 0.44, 0.44, '#d99b66', 0, 0.92, 0);
-    batch.box(0.50, 0.14, 0.48, '#18181b', 0, 1.12, -0.02);
-    batch.box(0.24, 0.48, 0.24, '#d99b66', -0.46, 0.38, 0);
+    // Muscular Blacksmith with leather apron & animated forging hammer
+    batch.push(); batch.scale(1.0, 1.0, 0.78);
+    batch.cylinder(0.28, 0.23, 0.66, def?.robeColor || '#9a3412', 0, 0.28, 0, 0, 10);
+    batch.pop();
+    batch.box(0.36, 0.58, 0.05, def?.apronColor || '#451a03', 0, 0.18, 0.20);
+    // Muscular exposed left arm
+    batch.sphere(0.10, 0.10, 0.10, skin, -0.32, 0.50, 0, 0, 8, 5);
+    batch.cylinder(0.085, 0.072, 0.44, skin, -0.34, 0.26, 0, 0, 8);
+    // Head + dark headband
+    batch.cylinder(0.075, 0.082, 0.10, skin, 0, 0.65, 0, 0, 8);
+    batch.sphere(0.152, 0.165, 0.155, skin, 0, 0.81, 0, 0, 10, 7);
+    batch.sphere(0.158, 0.120, 0.160, '#18181b', 0, 0.87, -0.015, 0, 10, 6);
+    batch.cylinder(0.156, 0.156, 0.048, '#dc2626', 0, 0.86, 0, 0, 10);
+    // Animated forging arm + blacksmith hammer
     batch.push();
-    batch.translate(0.46, 0.54, 0);
-    batch.rotateX(-0.9 + Math.sin(time * 5.5) * 0.45);
-    batch.box(0.24, 0.48, 0.24, '#d99b66', 0, -0.20, 0);
-    batch.box(0.08, 0.64, 0.08, '#78350f', 0, -0.44, 0.22);
-    batch.box(0.24, 0.18, 0.34, '#94a3b8', 0, -0.68, 0.32, 0.2);
+    batch.translate(0.32, 0.50, 0);
+    batch.rotateX(-0.85 + Math.sin(time * 5.2) * 0.48);
+    batch.sphere(0.10, 0.10, 0.10, skin, 0, 0, 0, 0, 8, 5);
+    batch.cylinder(0.085, 0.072, 0.44, skin, 0, -0.22, 0, 0, 8);
+    batch.cylinder(0.028, 0.032, 0.62, '#6b3410', 0, -0.44, 0.20, 0, 7);
+    batch.box(0.18, 0.16, 0.34, '#64748b', 0, -0.68, 0.30, 0.15);
     batch.pop();
   }
   batch.pop();
@@ -229,163 +383,214 @@ function buildNpc3D(batch, role, npcDefs, time) {
 
 function buildMonster3D(batch, kind, time, hitFlash, windup, armorBroken) {
   batch.push();
-  const flash = hitFlash > 0 ? 0.85 : 0;
+  const flash = hitFlash > 0 ? 0.82 : 0;
 
   if (kind === 'bug') {
-    const hop = Math.abs(Math.sin(time * 9)) * 0.18;
-    batch.box(0.55, 0.02, 0.55, '#090d16', 0, 0.015, 0);
-    batch.translate(0, 0.24 + hop, 0);
-    batch.box(0.42, 0.24, 0.52, '#84cc16', 0, 0, 0, 0.25 + flash);
-    batch.box(0.30, 0.18, 0.20, '#365314', 0, 0.04, 0.30, flash);
-    batch.box(0.08, 0.08, 0.06, '#fef08a', -0.10, 0.10, 0.38, 0.9);
-    batch.box(0.08, 0.08, 0.06, '#fef08a',  0.10, 0.10, 0.38, 0.9);
+    // Glossy segmented spirit beetle
+    const hop = Math.abs(Math.sin(time * 9)) * 0.14;
+    batch.cylinder(0.28, 0.28, 0.016, '#0b1120', 0, 0.012, 0, 0, 8);
+    batch.translate(0, 0.20 + hop, 0);
+    batch.sphere(0.21, 0.13, 0.26, '#65a30d', 0, 0.02, -0.04, 0.2 + flash, 9, 6);
+    batch.sphere(0.15, 0.11, 0.14, '#365314', 0, 0.01, 0.22, flash, 8, 5);
+    batch.sphere(0.042, 0.042, 0.042, '#fef08a', -0.09, 0.06, 0.30, 0.85, 6, 4);
+    batch.sphere(0.042, 0.042, 0.042, '#fef08a',  0.09, 0.06, 0.30, 0.85, 6, 4);
+    for (const s of [-1, 1]) {
+      for (const lz of [-0.12, 0.0, 0.12]) {
+        batch.cylinder(0.018, 0.012, 0.18, '#1a2e05', s * 0.21, -0.07, lz, 0, 5);
+      }
+    }
   } else if (kind === 'rabbit') {
-    const hop = Math.abs(Math.sin(time * 8)) * 0.28;
-    batch.box(0.55, 0.02, 0.55, '#090d16', 0, 0.015, 0);
-    batch.translate(0, 0.26 + hop, 0);
-    batch.box(0.36, 0.32, 0.46, '#f1f5f9', 0, 0, 0, flash);
-    batch.box(0.28, 0.26, 0.26, '#ffffff', 0, 0.14, 0.26, flash);
-    batch.box(0.08, 0.32, 0.08, '#e2e8f0', -0.09, 0.38, 0.24, flash);
-    batch.box(0.08, 0.32, 0.08, '#e2e8f0',  0.09, 0.38, 0.24, flash);
-    batch.box(0.14, 0.14, 0.14, '#ffffff', 0, 0.04, -0.26, flash);
-    batch.box(0.06, 0.06, 0.04, '#ef4444', -0.08, 0.16, 0.40, 0.7);
-    batch.box(0.06, 0.06, 0.04, '#ef4444',  0.08, 0.16, 0.40, 0.7);
-  } else if (kind === 'golem_ore') {
-    const cyc = time * 5.2;
-    batch.box(1.05, 0.02, 1.05, '#090d16', 0, 0.015, 0);
-    batch.translate(0, 0.78 + Math.abs(Math.sin(cyc)) * 0.06, 0);
-    batch.box(0.28, 0.56, 0.28, '#475569', -0.24, -0.34, 0, flash);
-    batch.box(0.28, 0.56, 0.28, '#475569',  0.24, -0.34, 0, flash);
-    batch.box(0.84, 0.80, 0.58, '#64748b', 0, 0.32, 0, flash);
-    batch.box(0.20, 0.34, 0.20, '#4EE2EC', -0.28, 0.76, 0.10, 0.9);
-    batch.box(0.18, 0.28, 0.18, '#FFD166',  0.26, 0.74, -0.06, 0.9);
-    batch.box(0.42, 0.36, 0.40, '#475569', 0, 0.90, 0.04, flash);
-    batch.box(0.26, 0.08, 0.05, '#4EE2EC', 0, 0.92, 0.25, 0.95);
+    // Realistic rounded forest hare
+    const hop = Math.abs(Math.sin(time * 7.8)) * 0.26;
+    batch.cylinder(0.28, 0.28, 0.016, '#0b1120', 0, 0.012, 0, 0, 8);
+    batch.translate(0, 0.22 + hop, 0);
+    batch.sphere(0.18, 0.16, 0.24, '#e2e8f0', 0, 0, -0.02, flash, 9, 6);
+    batch.sphere(0.135, 0.13, 0.14, '#f8fafc', 0, 0.14, 0.20, flash, 9, 6);
+    batch.sphere(0.075, 0.075, 0.075, '#ffffff', 0, 0.04, -0.26, flash, 7, 5); // fluffy tail
     for (const s of [-1, 1]) {
       batch.push();
-      batch.translate(s * 0.56, 0.54, 0);
-      batch.rotateX(windup > 0 ? -2.2 : Math.sin(cyc) * 0.45 * s);
-      batch.box(0.28, 0.70, 0.30, '#475569', 0, -0.30, 0, flash);
+      batch.translate(s * 0.065, 0.32, 0.17);
+      batch.rotateZ(s * -0.14);
+      batch.cylinder(0.024, 0.036, 0.26, '#e2e8f0', 0, 0, 0, flash, 6);
+      batch.pop();
+      batch.sphere(0.026, 0.026, 0.026, '#dc2626', s * 0.068, 0.16, 0.31, 0.65, 6, 4);
+    }
+  } else if (kind === 'golem_ore') {
+    // Faceted stone ore golem with glowing hexagonal quartz crystals
+    const cyc = time * 5.0;
+    batch.cylinder(0.54, 0.54, 0.018, '#0b1120', 0, 0.012, 0, 0, 10);
+    batch.translate(0, 0.78 + Math.abs(Math.sin(cyc)) * 0.05, 0);
+    for (const s of [-1, 1]) {
+      batch.cylinder(0.15, 0.17, 0.58, '#475569', s * 0.23, -0.34, 0, flash, 6);
+    }
+    batch.sphere(0.45, 0.44, 0.34, '#64748b', 0, 0.34, 0, flash, 7, 5);
+    batch.sphere(0.24, 0.21, 0.22, '#475569', 0, 0.88, 0.04, flash, 7, 5);
+    batch.box(0.24, 0.06, 0.05, '#4EE2EC', 0, 0.90, 0.24, 0.95);
+    // Hexagonal glowing crystal clusters
+    batch.push(); batch.translate(-0.28, 0.78, 0.08); batch.rotateZ(0.32);
+    batch.cylinder(0.01, 0.11, 0.42, '#4EE2EC', 0, 0.12, 0, 0.9, 6); batch.pop();
+    batch.push(); batch.translate( 0.26, 0.76, -0.05); batch.rotateZ(-0.28);
+    batch.cylinder(0.01, 0.10, 0.36, '#FFD166', 0, 0.10, 0, 0.9, 6); batch.pop();
+    for (const s of [-1, 1]) {
+      batch.push();
+      batch.translate(s * 0.52, 0.52, 0);
+      batch.rotateX(windup > 0 ? -2.1 : Math.sin(cyc) * 0.45 * s);
+      batch.sphere(0.18, 0.18, 0.18, '#475569', 0, 0, 0, flash, 6, 4);
+      batch.cylinder(0.14, 0.18, 0.66, '#475569', 0, -0.32, 0, flash, 6);
       batch.pop();
     }
   } else if (kind === 'boar_boss') {
-    const cyc = time * 8.5;
-    batch.scale(1.35, 1.35, 1.35);
-    batch.box(1.35, 0.02, 1.75, '#090d16', 0, 0.015, 0);
-    batch.translate(0, 0.62 + Math.abs(Math.sin(cyc)) * 0.09, 0);
-    if (windup > 0) batch.rotateX(0.18);
-    batch.box(0.92, 0.74, 1.38, '#3f2a1d', 0, 0.10, 0, flash);
-    batch.box(0.24, 0.22, 1.15, '#1c1917', 0, 0.54, 0.05, flash);
-    batch.box(0.68, 0.56, 0.54, '#573b28', 0, 0.16, 0.82, flash);
-    batch.box(0.36, 0.28, 0.24, '#a87c65', 0, 0.04, 1.16, flash);
-    batch.box(0.10, 0.34, 0.12, '#fef3c7', -0.26, 0.18, 1.16, 0.35);
-    batch.box(0.10, 0.34, 0.12, '#fef3c7',  0.26, 0.18, 1.16, 0.35);
-    batch.box(0.10, 0.08, 0.05, '#ef4444', -0.22, 0.30, 1.10, 0.95);
-    batch.box(0.10, 0.08, 0.05, '#ef4444',  0.22, 0.30, 1.10, 0.95);
-    for (const [lx, lz, dir] of [[-0.32, 0.44, 1],[0.32, 0.44, -1],[-0.32, -0.44, -1],[0.32, -0.44, 1]]) {
+    // Realistic Sculpted Wild Boar King Boss
+    const cyc = time * 8.2;
+    batch.scale(1.32, 1.32, 1.32);
+    batch.cylinder(0.76, 0.76, 0.02, '#0b1120', 0, 0.012, 0, 0, 12);
+    batch.translate(0, 0.60 + Math.abs(Math.sin(cyc)) * 0.08, 0);
+    if (windup > 0) batch.rotateX(0.16);
+    // Barrel torso + muscular shoulder hump + shaggy mane
+    batch.sphere(0.46, 0.39, 0.68, '#4a3022', 0, 0.12, 0, flash, 12, 7);
+    batch.sphere(0.42, 0.40, 0.36, '#3a2318', 0, 0.22, 0.34, flash, 10, 6);
+    batch.box(0.14, 0.18, 0.98, '#1c1917', 0, 0.54, 0.08, flash);
+    // Head + tapered snout + wet pink nose disc + curved ivory tusks
+    batch.sphere(0.32, 0.28, 0.32, '#573b28', 0, 0.16, 0.74, flash, 10, 6);
+    batch.push(); batch.translate(0, 0.08, 1.06); batch.rotateX(Math.PI / 2);
+    batch.cylinder(0.14, 0.21, 0.32, '#6b4733', 0, 0, 0, flash, 9);
+    batch.cylinder(0.14, 0.14, 0.05, '#c08470', 0, 0.17, 0, flash, 9);
+    batch.pop();
+    for (const s of [-1, 1]) {
+      // Curved ivory tusk
       batch.push();
-      batch.translate(lx, -0.22, lz);
-      batch.rotateX(Math.sin(cyc) * 0.6 * dir);
-      batch.box(0.22, 0.48, 0.22, '#291c14', 0, -0.20, 0, flash);
+      batch.translate(s * 0.21, 0.08, 1.04);
+      batch.rotateZ(s * -0.35); batch.rotateX(0.35);
+      batch.cylinder(0.012, 0.055, 0.36, '#fef3c7', 0, 0.14, 0, 0.28, 7);
+      batch.pop();
+      // Ears & glowing red eyes
+      batch.cylinder(0.015, 0.08, 0.20, '#3f2a1d', s * 0.24, 0.42, 0.68, flash, 6);
+      batch.sphere(0.045, 0.040, 0.040, '#ef4444', s * 0.19, 0.26, 0.96, 0.95, 6, 4);
+    }
+    // 4 anatomical legs with dark hooves
+    for (const [lx, lz, dir] of [[-0.28, 0.40, 1], [0.28, 0.40, -1], [-0.28, -0.40, -1], [0.28, -0.40, 1]]) {
+      batch.push();
+      batch.translate(lx, -0.18, lz);
+      batch.rotateX(Math.sin(cyc) * 0.58 * dir);
+      batch.cylinder(0.105, 0.075, 0.42, '#2e1e15', 0, -0.20, 0, flash, 7);
+      batch.cylinder(0.075, 0.085, 0.08, '#111111', 0, -0.42, 0.01, flash, 7);
       batch.pop();
     }
   } else if (kind === 'wolf') {
-    const cyc = time * 12;
-    batch.box(0.95, 0.02, 0.65, '#090d16', 0, 0.015, 0);
-    batch.translate(0, 0.46 + Math.abs(Math.sin(cyc)) * 0.08, 0);
-    if (windup > 0) batch.rotateX(-0.22);
-    batch.box(0.46, 0.38, 0.92, '#64748b', 0, 0, 0, flash);
-    batch.box(0.40, 0.24, 0.48, '#cbd5e1', 0, -0.10, 0.05, flash);
-    batch.push(); batch.translate(0, 0.16, 0.56);
-    batch.box(0.38, 0.34, 0.38, '#475569', 0, 0, 0, flash);
-    batch.box(0.22, 0.18, 0.26, '#94a3b8', 0, -0.06, 0.26, flash);
-    batch.box(0.10, 0.18, 0.08, '#334155', -0.13, 0.24, -0.04, flash);
-    batch.box(0.10, 0.18, 0.08, '#334155',  0.13, 0.24, -0.04, flash);
-    batch.box(0.07, 0.06, 0.04, '#ef4444', -0.10, 0.05, 0.20, 0.9);
-    batch.box(0.07, 0.06, 0.04, '#ef4444',  0.10, 0.05, 0.20, 0.9);
+    // Sleek realistic timber wolf
+    const cyc = time * 11.5;
+    batch.cylinder(0.46, 0.46, 0.018, '#0b1120', 0, 0.012, 0, 0, 10);
+    batch.translate(0, 0.46 + Math.abs(Math.sin(cyc)) * 0.07, 0);
+    if (windup > 0) batch.rotateX(-0.20);
+    batch.sphere(0.24, 0.21, 0.46, '#64748b', 0, 0.02, 0, flash, 10, 6);
+    batch.sphere(0.20, 0.16, 0.26, '#cbd5e1', 0, -0.08, 0.08, flash, 8, 5);
+    // Head + tapered muzzle + upright ears
+    batch.push(); batch.translate(0, 0.16, 0.50);
+    batch.sphere(0.18, 0.16, 0.20, '#475569', 0, 0, 0, flash, 9, 6);
+    batch.push(); batch.translate(0, -0.05, 0.22); batch.rotateX(Math.PI / 2);
+    batch.cylinder(0.06, 0.11, 0.24, '#94a3b8', 0, 0, 0, flash, 7);
+    batch.sphere(0.045, 0.04, 0.04, '#0f172a', 0, 0.12, 0, 0, 6, 4);
     batch.pop();
-    batch.push(); batch.translate(0, 0.10, -0.48); batch.rotateX(-0.5 + Math.sin(cyc) * 0.2);
-    batch.box(0.14, 0.14, 0.44, '#475569', 0, 0, -0.20, flash); batch.pop();
-    for (const [lx, lz, dir] of [[-0.16, 0.30, 1], [0.16, 0.30, -1], [-0.16, -0.30, -1], [0.16, -0.30, 1]]) {
-      batch.push(); batch.translate(lx, -0.14, lz); batch.rotateX(Math.sin(cyc) * 0.65 * dir);
-      batch.box(0.13, 0.36, 0.14, '#334155', 0, -0.16, 0, flash); batch.pop();
+    for (const s of [-1, 1]) {
+      batch.cylinder(0.01, 0.055, 0.16, '#334155', s * 0.11, 0.19, -0.04, flash, 5);
+      batch.sphere(0.032, 0.028, 0.028, '#ef4444', s * 0.095, 0.05, 0.16, 0.9, 6, 4);
+    }
+    batch.pop();
+    // Bushy wolf tail
+    batch.push(); batch.translate(0, 0.08, -0.44); batch.rotateX(-0.55 + Math.sin(cyc) * 0.2);
+    batch.cylinder(0.045, 0.085, 0.42, '#475569', 0, 0, -0.20, flash, 7); batch.pop();
+    for (const [lx, lz, dir] of [[-0.14, 0.28, 1], [0.14, 0.28, -1], [-0.14, -0.28, -1], [0.14, -0.28, 1]]) {
+      batch.push(); batch.translate(lx, -0.12, lz); batch.rotateX(Math.sin(cyc) * 0.62 * dir);
+      batch.cylinder(0.062, 0.042, 0.36, '#334155', 0, -0.17, 0, flash, 6); batch.pop();
     }
   } else if (kind === 'corpse') {
-    const hop = Math.abs(Math.sin(time * 6.5)) * 0.22;
-    batch.box(0.82, 0.02, 0.82, '#090d16', 0, 0.015, 0);
-    batch.translate(0, 0.72 + hop, 0);
-    batch.box(0.20, 0.56, 0.22, '#0f172a', -0.15, -0.35, 0, flash);
-    batch.box(0.20, 0.56, 0.22, '#0f172a',  0.15, -0.35, 0, flash);
-    batch.box(0.56, 0.68, 0.34, '#312e81', 0, 0.30, 0, flash);
-    batch.box(0.22, 0.24, 0.36, '#facc15', 0, 0.34, 0.02, 0.2);
-    batch.box(0.44, 0.44, 0.42, '#86efac', 0, 0.88, 0, flash);
-    batch.box(0.58, 0.12, 0.58, '#1e1b4b', 0, 1.12, 0, flash);
-    batch.box(0.32, 0.18, 0.32, '#1e1b4b', 0, 1.24, 0, flash);
-    batch.box(0.12, 0.32, 0.04, '#fde047', 0, 0.92, 0.24, 0.45);
-    batch.box(0.08, 0.06, 0.04, '#dc2626', -0.11, 0.88, 0.22, 0.9);
-    batch.box(0.08, 0.06, 0.04, '#dc2626',  0.11, 0.88, 0.22, 0.9);
+    // Ancient tomb Jiangshi with conical official hat & yellow talisman
+    const hop = Math.abs(Math.sin(time * 6.5)) * 0.20;
+    batch.cylinder(0.42, 0.42, 0.018, '#0b1120', 0, 0.012, 0, 0, 10);
+    batch.translate(0, 0.80 + hop, 0);
+    for (const s of [-1, 1]) batch.cylinder(0.085, 0.065, 0.68, '#0f172a', s * 0.13, -0.38, 0, flash, 7);
+    batch.push(); batch.scale(1.0, 1.0, 0.72);
+    batch.cylinder(0.24, 0.27, 0.70, '#312e81', 0, 0.28, 0, flash, 9);
+    batch.pop();
+    batch.box(0.20, 0.22, 0.04, '#eab308', 0, 0.34, 0.20, 0.2);
+    batch.sphere(0.15, 0.17, 0.15, '#86efac', 0, 0.84, 0, flash, 9, 6);
+    batch.cylinder(0.06, 0.34, 0.18, '#1e1b4b', 0, 1.05, 0, flash, 10); // official hat
+    batch.sphere(0.055, 0.055, 0.055, '#dc2626', 0, 1.15, 0, 0.3, 7, 4);
+    batch.box(0.10, 0.30, 0.02, '#fde047', 0, 0.86, 0.19, 0.45); // yellow talisman
     const armPitch = windup > 0 ? -2.2 : -1.45;
     for (const s of [-1, 1]) {
-      batch.push(); batch.translate(s * 0.36, 0.54, 0); batch.rotateX(armPitch);
-      batch.box(0.18, 0.52, 0.18, '#312e81', 0, -0.22, 0, flash);
-      batch.box(0.14, 0.16, 0.14, '#86efac', 0, -0.50, 0, flash); batch.pop();
+      batch.push(); batch.translate(s * 0.28, 0.52, 0); batch.rotateX(armPitch);
+      batch.cylinder(0.075, 0.09, 0.48, '#312e81', 0, -0.22, 0, flash, 7);
+      batch.sphere(0.055, 0.065, 0.055, '#86efac', 0, -0.48, 0, flash, 6, 4); batch.pop();
     }
   } else if (kind === 'bronze') {
-    const cyc = time * 6;
+    // Sculpted Bronze Armored Automaton with round pauldrons, buckler & halberd
+    const cyc = time * 5.8;
     const armorCol = armorBroken ? '#4ade80' : '#b45309';
-    const trimCol = armorBroken ? '#86efac' : '#fbbf24';
-    batch.box(1.05, 0.02, 1.05, '#090d16', 0, 0.015, 0);
-    batch.translate(0, 0.80 + Math.abs(Math.sin(cyc)) * 0.06, 0);
+    const trimCol = armorBroken ? '#86efac' : '#f59e0b';
+    batch.cylinder(0.52, 0.52, 0.018, '#0b1120', 0, 0.012, 0, 0, 10);
+    batch.translate(0, 0.82 + Math.abs(Math.sin(cyc)) * 0.05, 0);
     for (const s of [-1, 1]) {
-      batch.push(); batch.translate(s * 0.22, -0.12, 0); batch.rotateX(Math.sin(cyc) * 0.45 * s);
-      batch.box(0.26, 0.62, 0.28, '#78350f', 0, -0.30, 0, flash); batch.pop();
+      batch.push(); batch.translate(s * 0.18, -0.10, 0); batch.rotateX(Math.sin(cyc) * 0.45 * s);
+      batch.cylinder(0.11, 0.095, 0.64, '#78350f', 0, -0.30, 0, flash, 8); batch.pop();
     }
-    batch.box(0.74, 0.76, 0.46, armorCol, 0, 0.34, 0, flash);
-    batch.box(0.30, 0.28, 0.50, trimCol, -0.46, 0.64, 0, flash);
-    batch.box(0.30, 0.28, 0.50, trimCol,  0.46, 0.64, 0, flash);
-    batch.box(0.44, 0.44, 0.44, armorCol, 0, 0.94, 0, flash);
-    batch.box(0.32, 0.10, 0.05, '#fef08a', 0, 0.95, 0.23, 0.9);
-    batch.push(); batch.translate(-0.52, 0.48, 0.16); batch.box(0.14, 0.66, 0.56, trimCol, 0, -0.15, 0.15, flash); batch.pop();
-    batch.push(); batch.translate(0.52, 0.52, 0); batch.rotateX(windup > 0 ? -2.3 : -0.5 + Math.sin(cyc) * 0.3);
-    batch.box(0.22, 0.52, 0.22, armorCol, 0, -0.24, 0, flash);
-    batch.box(0.09, 0.95, 0.09, '#451a03', 0, -0.45, 0.28, flash);
-    batch.box(0.12, 0.40, 0.36, '#cbd5e1', 0, -0.82, 0.36, 0.25 + flash); batch.pop();
+    batch.push(); batch.scale(1.0, 1.0, 0.72);
+    batch.cylinder(0.32, 0.25, 0.74, armorCol, 0, 0.34, 0, flash, 10);
+    batch.pop();
+    batch.sphere(0.16, 0.14, 0.18, trimCol, -0.38, 0.62, 0, flash, 8, 5);
+    batch.sphere(0.16, 0.14, 0.18, trimCol,  0.38, 0.62, 0, flash, 8, 5);
+    batch.cylinder(0.17, 0.19, 0.36, armorCol, 0, 0.92, 0, flash, 9);
+    batch.box(0.28, 0.07, 0.05, '#fef08a', 0, 0.94, 0.19, 0.9);
+    // Round bronze shield
+    batch.push(); batch.translate(-0.44, 0.36, 0.18); batch.rotateZ(Math.PI / 2);
+    batch.cylinder(0.34, 0.34, 0.07, trimCol, 0, 0, 0, flash, 10); batch.pop();
+    batch.push(); batch.translate(0.42, 0.52, 0); batch.rotateX(windup > 0 ? -2.3 : -0.5 + Math.sin(cyc) * 0.3);
+    batch.cylinder(0.09, 0.08, 0.50, armorCol, 0, -0.24, 0, flash, 7);
+    batch.cylinder(0.035, 0.035, 0.96, '#451a03', 0, -0.45, 0.26, flash, 6);
+    batch.box(0.10, 0.38, 0.32, '#cbd5e1', 0, -0.82, 0.34, 0.25 + flash); batch.pop();
   } else {
+    // Towering Demon / Ancient Tomb Lich Boss
     const isTomb = kind === 'tomb_boss';
-    const cyc = time * 6.5;
-    batch.scale(1.42, 1.42, 1.42);
-    batch.box(1.05, 0.02, 1.05, '#090d16', 0, 0.015, 0);
-    batch.translate(0, 0.78 + Math.abs(Math.sin(cyc)) * 0.07, 0);
+    const cyc = time * 6.2;
+    batch.scale(1.38, 1.38, 1.38);
+    batch.cylinder(0.56, 0.56, 0.02, '#0b1120', 0, 0.012, 0, 0, 12);
+    batch.translate(0, 0.80 + Math.abs(Math.sin(cyc)) * 0.06, 0);
     const bodyCol = isTomb ? '#4c1d95' : '#7f1d1d';
     const skinCol = isTomb ? '#a7f3d0' : '#fca5a5';
     const goldCol = isTomb ? '#f59e0b' : '#ef4444';
     for (const s of [-1, 1]) {
-      batch.push(); batch.translate(s * 0.22, -0.10, 0); batch.rotateX(Math.sin(cyc) * 0.5 * s);
-      batch.box(0.26, 0.64, 0.28, '#1e1b4b', 0, -0.30, 0, flash); batch.pop();
+      batch.push(); batch.translate(s * 0.18, -0.08, 0); batch.rotateX(Math.sin(cyc) * 0.48 * s);
+      batch.cylinder(0.12, 0.095, 0.66, '#1e1b4b', 0, -0.32, 0, flash, 8); batch.pop();
     }
-    batch.box(0.76, 0.78, 0.44, bodyCol, 0, 0.36, 0, flash);
-    batch.box(0.78, 0.14, 0.48, goldCol, 0, 0.14, 0, 0.35);
-    batch.push(); batch.translate(0, 0.70, -0.24); batch.rotateX(0.22 + Math.sin(time * 4) * 0.1);
-    batch.box(0.72, 0.96, 0.06, isTomb ? '#581c87' : '#991b1b', 0, -0.48, 0, flash); batch.pop();
-    batch.box(0.46, 0.46, 0.44, skinCol, 0, 0.98, 0, flash);
-    batch.box(0.10, 0.08, 0.05, '#fef08a', -0.12, 1.00, 0.23, 0.95);
-    batch.box(0.10, 0.08, 0.05, '#fef08a',  0.12, 1.00, 0.23, 0.95);
-    batch.box(0.54, 0.14, 0.50, goldCol, 0, 1.24, 0, 0.45);
-    batch.box(0.14, 0.26, 0.14, goldCol, -0.20, 1.38, 0, 0.5);
-    batch.box(0.14, 0.32, 0.14, goldCol,  0.00, 1.41, 0, 0.6);
-    batch.box(0.14, 0.26, 0.14, goldCol,  0.20, 1.38, 0, 0.5);
-    batch.push(); batch.translate(-0.50, 0.58, 0); batch.rotateX(-0.6);
-    batch.box(0.24, 0.56, 0.24, bodyCol, 0, -0.24, 0, flash); batch.pop();
-    batch.push(); batch.translate(0.50, 0.60, 0); batch.rotateX(windup > 0 ? -2.5 : -0.75 + Math.sin(cyc) * 0.3);
-    batch.box(0.24, 0.56, 0.24, bodyCol, 0, -0.24, 0, flash);
+    batch.push(); batch.scale(1.0, 1.0, 0.72);
+    batch.cylinder(0.34, 0.26, 0.76, bodyCol, 0, 0.36, 0, flash, 10);
+    batch.cylinder(0.28, 0.28, 0.12, goldCol, 0, 0.12, 0, 0.3, 10);
+    batch.pop();
+    // Flowing cape
+    batch.push(); batch.translate(0, 0.68, -0.22); batch.rotateX(0.22 + Math.sin(time * 4) * 0.1);
+    batch.box(0.68, 0.96, 0.04, isTomb ? '#581c87' : '#991b1b', 0, -0.48, 0, flash); batch.pop();
+    // Sculpted Boss Head + Horned Crown
+    batch.sphere(0.18, 0.21, 0.19, skinCol, 0, 0.96, 0, flash, 10, 7);
+    for (const s of [-1, 1]) {
+      batch.sphere(0.036, 0.032, 0.032, '#fef08a', s * 0.08, 0.98, 0.17, 0.95, 6, 4);
+      batch.cylinder(0.015, 0.055, 0.32, goldCol, s * 0.16, 1.24, 0, 0.45, 6);
+    }
+    batch.cylinder(0.20, 0.22, 0.12, goldCol, 0, 1.15, 0, 0.4, 9);
+    batch.cylinder(0.018, 0.065, 0.38, goldCol, 0, 1.32, 0, 0.55, 6);
+    batch.push(); batch.translate(-0.42, 0.56, 0); batch.rotateX(-0.55);
+    batch.sphere(0.15, 0.14, 0.15, goldCol, 0, 0, 0, 0.25, 8, 5);
+    batch.cylinder(0.10, 0.09, 0.54, bodyCol, 0, -0.26, 0, flash, 7); batch.pop();
+    batch.push(); batch.translate(0.42, 0.58, 0); batch.rotateX(windup > 0 ? -2.4 : -0.72 + Math.sin(cyc) * 0.3);
+    batch.sphere(0.15, 0.14, 0.15, goldCol, 0, 0, 0, 0.25, 8, 5);
+    batch.cylinder(0.10, 0.09, 0.54, bodyCol, 0, -0.26, 0, flash, 7);
     batch.translate(0, -0.48, 0.10); batch.rotateX(1.1);
-    batch.box(0.10, 1.85, 0.10, '#1e293b', 0, 0.55, 0);
-    batch.box(0.26, 0.58, 0.08, goldCol, 0.12, 1.35, 0, 0.65); batch.pop();
+    batch.cylinder(0.04, 0.045, 1.85, '#1e293b', 0, 0.55, 0, 0, 7);
+    batch.box(0.24, 0.58, 0.06, goldCol, 0.12, 1.35, 0, 0.65); batch.pop();
   }
   batch.pop();
 }
 
-// Render any plant defined in plant/plants.json at placement (x, z, scale)
+// Render realistic organic plants defined in plant/plants.js
 function drawPlant3D(batch, placement, plantDefs, arenaMode, timeSec) {
   const def = plantDefs[placement.type];
   if (!def) return;
@@ -393,37 +598,69 @@ function drawPlant3D(batch, placement, plantDefs, arenaMode, timeSec) {
   const y = getTerrainY(arenaMode, x, z);
 
   if (placement.type === 'ancient_tree') {
-    batch.box(def.trunk.w * s, def.trunk.h * s, def.trunk.d * s, def.trunk.color, x, y + def.trunk.h * 0.5 * s, z);
-    if (def.roots) batch.box(def.roots.w * s, def.roots.h * s, def.roots.d * s, def.roots.color, x, y + def.roots.h * 0.5 * s, z);
-    for (const L of def.canopyLayers) {
-      batch.box(L.w * s, L.h * s, L.d * s, L.color, x, y + L.y * s, z, L.emissive || 0);
+    batch.push(); batch.translate(x, y, z); batch.scale(s, s, s);
+    // Gnarled tapered trunk + 5 flaring surface roots
+    batch.cylinder(0.58, 0.96, 4.4, def.trunk.color, 0, 2.2, 0, 0, 10);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.3;
+      batch.push();
+      batch.rotateY(a);
+      batch.translate(0.85, 0.32, 0);
+      batch.rotateZ(-0.95);
+      batch.cylinder(0.14, 0.34, 1.45, def.roots?.color || '#4a2e16', 0, 0, 0, 0, 6);
+      batch.pop();
     }
+    // 3 Reaching primary limbs
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.5;
+      batch.push();
+      batch.rotateY(a);
+      batch.translate(0.75, 4.0, 0);
+      batch.rotateZ(-0.62);
+      batch.cylinder(0.20, 0.32, 2.0, def.trunk.color, 0, 0, 0, 0, 6);
+      batch.pop();
+    }
+    // Lush layered organic foliage cloud (overlapping spheres/ellipsoids)
+    batch.sphere(2.9, 1.55, 2.7, '#265c36',  0.0, 5.1,  0.0, 0, 11, 6);
+    batch.sphere(2.1, 1.35, 2.0, '#2e6f40', -1.8, 4.9,  1.1, 0, 9, 5);
+    batch.sphere(2.0, 1.30, 1.9, '#357d47',  1.9, 5.0,  0.9, 0, 9, 5);
+    batch.sphere(2.1, 1.35, 2.0, '#275e38',  0.4, 5.1, -1.8, 0, 9, 5);
+    batch.sphere(1.8, 1.25, 1.8, '#3f8f4e', -1.2, 5.8, -0.7, 0, 9, 5);
+    batch.sphere(2.0, 1.35, 1.9, '#4ba359',  0.6, 6.2,  0.4, 0.05, 10, 6);
+    batch.sphere(1.3, 0.85, 1.2, '#86efac',  0.2, 6.8,  0.2, 0.14, 8, 5); // sunlit crown highlight
+    batch.pop();
+
+    // Floating blossom petals
     if (def.petals) {
       for (let i = 0; i < def.petals.count; i++) {
-        const ph = (timeSec * 0.75 + i * 0.37) % 1;
+        const ph = (timeSec * 0.72 + i * 0.37) % 1;
         const px = x + Math.cos(i * 2.1 + timeSec) * def.petals.radius;
         const pz = z + Math.sin(i * 1.7 + timeSec) * def.petals.radius;
-        batch.box(0.18, 0.18, 0.18, def.petals.colors[i % def.petals.colors.length], px, y + 5.9 - ph * 5.3, pz, 0.95);
+        batch.sphere(0.11, 0.06, 0.11, def.petals.colors[i % def.petals.colors.length], px, y + 6.0 - ph * 5.4, pz, 0.9, 5, 3);
       }
     }
   } else if (placement.type === 'pine_tree') {
-    batch.box(def.trunk.w * s, def.trunk.h * s, def.trunk.d * s, def.trunk.color, x, y + def.trunk.h * 0.5 * s, z);
-    for (const L of def.canopyLayers) {
-      batch.box(L.w * s, L.h * s, L.d * s, L.color, x, y + L.y * s, z, L.emissive || 0);
-    }
+    batch.push(); batch.translate(x, y, z); batch.scale(s, s, s);
+    // Natural tapered bark trunk + 4 conical pine bough tiers
+    batch.cylinder(0.18, 0.30, 2.5, def.trunk.color, 0, 1.25, 0, 0, 7);
+    batch.cylinder(0.08, 1.65, 1.75, '#1b3d2c', 0, 2.65, 0, 0, 8);
+    batch.cylinder(0.06, 1.32, 1.65, '#214d36', 0, 3.70, 0, 0, 8);
+    batch.cylinder(0.04, 0.96, 1.45, '#2b6142', 0, 4.65, 0, 0, 8);
+    batch.cylinder(0.01, 0.56, 1.15, '#357850', 0, 5.48, 0, 0, 7);
+    batch.pop();
   } else if (placement.type === 'rice_patch') {
     batch.box(def.w, 0.16, def.d, def.waterColor, x, -0.74, z, 0.12);
     batch.box(def.w + 0.4, 0.24, 0.45, def.ridgeColor, x, -0.68, z - def.d * 0.52);
     batch.box(def.w + 0.4, 0.24, 0.45, def.ridgeColor, x, -0.68, z + def.d * 0.52);
     const sway = Math.sin(timeSec * def.swaySpeed + x) * 0.14;
     for (let dx = -2.8; dx <= 2.8; dx += 1.9) {
-      batch.box(0.55, 0.85, 0.55, def.stalkColors[0], x + dx + sway, -0.32, z - 1.2);
-      batch.box(0.55, 0.90, 0.55, def.stalkColors[1], x + dx - sway, -0.30, z + 1.2);
+      batch.cylinder(0.16, 0.08, 0.88, def.stalkColors[0], x + dx + sway, -0.32, z - 1.2, 0, 5);
+      batch.cylinder(0.16, 0.08, 0.92, def.stalkColors[1], x + dx - sway, -0.30, z + 1.2, 0, 5);
     }
   }
 }
 
-// Render any building defined in building/buildings.json at placement (x, z, scale)
+// Render authentic Chinese classical architecture defined in building/buildings.js
 function drawBuilding3D(batch, placement, buildingDefs, arenaMode, timeSec) {
   const def = buildingDefs[placement.type];
   if (!def) return;
@@ -432,71 +669,141 @@ function drawBuilding3D(batch, placement, buildingDefs, arenaMode, timeSec) {
 
   if (placement.type === 'chinese_house' || placement.type === 'chief_hall') {
     batch.push(); batch.translate(x, y, z); batch.scale(s, s, s);
-    batch.box(5.6, 0.35, 4.4, def.baseColor, 0, 0.17, 0);
-    batch.box(5.0, 2.7, 3.8, def.wallColor, 0, 1.65, 0);
-    for (const sx of [-2.45, 2.45]) for (const sz of [-1.85, 1.85]) batch.box(0.28, 2.75, 0.28, def.pillarColor, sx, 1.68, sz);
-    batch.box(1.35, 2.0, 0.16, def.doorColor, 0, 1.30, 1.92);
-    batch.box(6.4, 0.34, 5.2, def.roofColor, 0, 3.12, 0);
-    batch.box(5.2, 0.55, 3.8, def.roofColor, 0, 3.55, 0);
-    batch.box(3.8, 0.45, 2.2, '#1e293b', 0, 4.00, 0);
-    batch.box(0.32, 0.46, 0.32, def.lanternColor, -1.2, 2.55, 2.15, 0.85);
-    batch.box(0.32, 0.46, 0.32, def.lanternColor,  1.2, 2.55, 2.15, 0.85);
-    if (def.goldPlaque) batch.box(1.7, 0.48, 0.14, '#f59e0b', 0, 2.65, 2.02, 0.45);
+    // Stone terrace foundation + entrance steps
+    batch.box(5.7, 0.36, 4.5, def.baseColor, 0, 0.18, 0);
+    batch.box(1.9, 0.20, 0.55, '#7b8794', 0, 0.10, 2.48);
+    // Whitewashed plaster walls
+    batch.box(4.95, 2.65, 3.75, def.wallColor, 0, 1.66, 0);
+    // Round timber corner & porch columns on stone plinths
+    for (const sx of [-2.42, 2.42]) {
+      for (const sz of [-1.82, 1.82]) {
+        batch.cylinder(0.20, 0.22, 0.22, '#64748b', sx, 0.42, sz, 0, 8);
+        batch.cylinder(0.14, 0.15, 2.68, def.pillarColor, sx, 1.72, sz, 0, 8);
+      }
+    }
+    // Framed wooden double doors + brass knockers + warm glowing windows
+    batch.box(1.42, 2.02, 0.14, def.doorColor, 0, 1.32, 1.90);
+    batch.sphere(0.055, 0.055, 0.055, '#eab308', -0.22, 1.28, 1.98, 0.3, 6, 4);
+    batch.sphere(0.055, 0.055, 0.055, '#eab308',  0.22, 1.28, 1.98, 0.3, 6, 4);
+    for (const wx of [-1.52, 1.52]) {
+      batch.box(0.86, 0.86, 0.10, '#5c3a21', wx, 1.65, 1.90);
+      batch.box(0.70, 0.70, 0.12, '#fef08a', wx, 1.65, 1.91, 0.48); // warm lit paper window
+    }
+    // Authentic pitched Chinese gable tile roof (人字坡屋顶) + ridge beam
+    batch.box(6.4, 0.18, 5.2, '#273449', 0, 3.02, 0); // wide eaves soffit
+    batch.prismRoof(6.5, 1.48, 5.3, def.roofColor, 0, 3.10, 0, 0, 0.84);
+    batch.box(5.7, 0.20, 0.24, '#1e293b', 0, 4.62, 0); // ridge beam (屋脊)
+    // Hanging round red silk lanterns
+    for (const lx of [-1.18, 1.18]) {
+      batch.cylinder(0.02, 0.02, 0.35, '#1e293b', lx, 2.86, 2.15, 0, 5);
+      batch.sphere(0.20, 0.24, 0.20, def.lanternColor, lx, 2.52, 2.15, 0.85, 8, 6);
+      batch.cylinder(0.11, 0.11, 0.05, '#eab308', lx, 2.75, 2.15, 0.2, 7);
+      batch.cylinder(0.09, 0.04, 0.18, '#dc2626', lx, 2.22, 2.15, 0.2, 6);
+    }
+    if (def.goldPlaque) batch.box(1.75, 0.48, 0.14, '#d97706', 0, 2.66, 2.00, 0.38);
     batch.pop();
   } else if (placement.type === 'paifang') {
-    batch.box(0.55, 5.2, 0.55, def.pillarColor, x - 3.6, y + 2.6, z);
-    batch.box(0.55, 5.2, 0.55, def.pillarColor, x + 3.6, y + 2.6, z);
-    batch.box(9.6, 0.55, 1.1, def.beamColor, x, y + 4.9, z);
-    batch.box(10.8, 0.42, 1.8, def.roofColor, x, y + 5.4, z);
-    batch.box(2.6, 0.72, 0.22, def.plaqueColor, x, y + 4.3, z, 0.45);
-    batch.box(0.38, 0.55, 0.38, '#f97316', x - 3.6, y + 3.9, z - 0.7, 0.9);
-    batch.box(0.38, 0.55, 0.38, '#f97316', x + 3.6, y + 3.9, z - 0.7, 0.9);
+    // Round vermilion columns on carved stone drum plinths + pitched multi-tier roof
+    for (const sx of [-3.6, 3.6]) {
+      batch.cylinder(0.52, 0.62, 0.55, '#64748b', x + sx, y + 0.28, z, 0, 10);
+      batch.cylinder(0.29, 0.33, 5.0, def.pillarColor, x + sx, y + 2.8, z, 0, 10);
+      batch.sphere(0.22, 0.26, 0.22, '#f97316', x + sx, y + 3.9, z - 0.72, 0.88, 8, 6);
+    }
+    batch.box(9.6, 0.48, 0.92, def.beamColor, x, y + 4.88, z);
+    batch.prismRoof(11.0, 1.15, 2.1, def.roofColor, x, y + 5.12, z, 0, 0.88);
+    batch.box(9.8, 0.18, 0.22, '#0f172a', x, y + 6.32, z);
+    batch.box(2.7, 0.72, 0.22, def.plaqueColor, x, y + 4.28, z, 0.42);
   } else if (placement.type === 'pavilion') {
+    // Open-air Pavilion with round pillars + pyramidal Chinese roof + bronze finial
     const roof = placement.roofColor || def.roofColor;
     batch.push(); batch.translate(x, y, z);
-    batch.box(4.6, 0.24, 4.2, def.baseColor, 0, 0.12, 0);
-    for (const sx of [-2.0, 2.0]) for (const sz of [-1.8, 1.8]) batch.box(0.24, 2.7, 0.24, def.pillarColor, sx, 1.48, sz);
-    batch.box(5.2, 0.28, 4.8, roof, 0, 2.95, 0);
-    batch.box(3.6, 0.38, 3.2, '#451a03', 0, 3.28, 0);
+    batch.box(4.6, 0.26, 4.2, def.baseColor, 0, 0.13, 0);
+    for (const sx of [-2.0, 2.0]) {
+      for (const sz of [-1.8, 1.8]) {
+        batch.cylinder(0.18, 0.20, 0.20, '#64748b', sx, 0.32, sz, 0, 8);
+        batch.cylinder(0.12, 0.13, 2.66, def.pillarColor, sx, 1.55, sz, 0, 8);
+      }
+    }
+    batch.box(5.2, 0.18, 4.8, '#3f1d0b', 0, 2.90, 0);
+    batch.push();
+    batch.translate(0, 3.65, 0);
+    batch.rotateY(Math.PI / 4);
+    batch.cylinder(0.08, 3.65, 1.40, roof, 0, 0, 0, 0, 4); // pitched 4-slope pavilion roof
+    batch.pop();
+    batch.sphere(0.18, 0.26, 0.18, '#eab308', 0, 4.46, 0, 0.35, 8, 5); // bronze finial
     batch.pop();
   } else if (placement.type === 'furnace') {
-    batch.box(1.9, 1.8, 1.9, def.stoneColor, x, y + 0.9, z);
-    batch.box(1.2, 0.9 + Math.sin(timeSec * 14) * 0.12, 1.2, def.fireColor, x, y + 1.9, z, 0.98);
-    batch.box(0.65, 0.65, 0.65, def.coreColor, x, y + 2.3 + Math.cos(timeSec * 11) * 0.15, z, 1.0);
-    batch.box(1.1, 0.65, 0.65, '#334155', x - 2.8, y + 0.35, z + 1.6);
-    batch.box(2.0, 1.4, 0.25, '#78350f', x - 2.7, y + 0.7, z - 2.2);
+    // Rounded stone kiln dome + brick chimney + glowing fire + shaped anvil + weapon rack
+    batch.cylinder(0.95, 1.12, 1.65, def.stoneColor, x, y + 0.82, z, 0, 10);
+    batch.sphere(0.94, 0.60, 0.94, '#57534e', x, y + 1.62, z, 0, 10, 6);
+    batch.cylinder(0.42, 0.56, 1.05, '#44403c', x, y + 2.35, z, 0, 8);
+    batch.sphere(0.56, 0.45 + Math.sin(timeSec * 14) * 0.08, 0.56, def.fireColor, x, y + 1.15, z + 0.65, 0.95, 8, 5);
+    batch.sphere(0.32, 0.38, 0.32, def.coreColor, x, y + 2.92 + Math.cos(timeSec * 11) * 0.12, z, 1.0, 7, 5);
+    // Hourglass iron anvil
+    batch.box(1.15, 0.28, 0.65, '#334155', x - 2.8, y + 0.52, z + 1.6);
+    batch.box(0.62, 0.34, 0.46, '#1e293b', x - 2.8, y + 0.22, z + 1.6);
+    // Weapon rack
+    batch.cylinder(0.08, 0.09, 1.45, '#6b3410', x - 3.6, y + 0.72, z - 2.2, 0, 6);
+    batch.cylinder(0.08, 0.09, 1.45, '#6b3410', x - 1.8, y + 0.72, z - 2.2, 0, 6);
+    batch.box(2.0, 0.14, 0.16, '#78350f', x - 2.7, y + 1.15, z - 2.2);
   } else if (placement.type === 'wooden_bridge') {
-    batch.box(8.6, 0.28, 4.4, def.deckColor, x, 0.36, z);
-    batch.box(8.8, 0.55, 0.22, def.railColor, x, 0.80, z - 2.1);
-    batch.box(8.8, 0.55, 0.22, def.railColor, x, 0.80, z + 2.1);
+    batch.box(8.6, 0.26, 4.4, def.deckColor, x, 0.36, z);
+    for (const rz of [-2.1, 2.1]) {
+      batch.box(8.8, 0.14, 0.18, def.railColor, x, 1.02, z + rz);
+      for (let bx = -4.0; bx <= 4.0; bx += 2.0) {
+        batch.cylinder(0.09, 0.10, 0.78, def.railColor, x + bx, 0.68, z + rz, 0, 7);
+      }
+    }
   } else if (placement.type === 'low_fence') {
-    for (let fx = x - 7; fx <= x + 7; fx += 2.6) batch.box(0.22, 0.9, 0.22, def.postColor, fx, y + 0.45, z);
-    batch.box(15, 0.16, 0.16, def.railColor, x, y + 0.65, z);
+    for (let fx = x - 7; fx <= x + 7; fx += 2.4) {
+      batch.cylinder(0.09, 0.11, 0.92, def.postColor, fx, y + 0.46, z, 0, 6);
+    }
+    batch.box(15, 0.12, 0.12, def.railColor, x, y + 0.68, z);
+    batch.box(15, 0.10, 0.10, def.railColor, x, y + 0.36, z);
   } else if (placement.type === 'waterwheel') {
     batch.push(); batch.translate(x, -0.1, z); batch.rotateX(timeSec * 1.4);
-    batch.box(0.5, 3.6, 0.35, def.woodColor, 0, 0, 0);
-    batch.box(0.5, 0.35, 3.6, def.woodColor, 0, 0, 0);
+    for (let i = 0; i < 4; i++) {
+      batch.push(); batch.rotateX((i * Math.PI) / 4);
+      batch.box(0.45, 3.6, 0.24, def.woodColor, 0, 0, 0);
+      batch.pop();
+    }
+    batch.push(); batch.rotateZ(Math.PI / 2);
+    batch.cylinder(0.32, 0.32, 0.72, '#451a03', 0, 0, 0, 0, 8);
+    batch.pop();
     batch.pop();
   } else if (placement.type === 'scarecrow') {
-    batch.box(0.24, 2.2, 0.24, def.woodColor, x, y + 1.05, z);
-    batch.box(1.6, 0.20, 0.20, def.woodColor, x, y + 1.65, z);
-    batch.box(0.55, 0.55, 0.55, def.hatColor, x, y + 2.25, z);
+    batch.cylinder(0.08, 0.10, 2.2, def.woodColor, x, y + 1.05, z, 0, 6);
+    batch.box(1.55, 0.14, 0.14, def.woodColor, x, y + 1.62, z);
+    batch.cylinder(0.22, 0.28, 0.72, '#d97706', x, y + 1.45, z, 0, 7);
+    batch.sphere(0.20, 0.22, 0.20, '#fef08a', x, y + 2.02, z, 0, 8, 5);
+    batch.cylinder(0.04, 0.56, 0.28, def.hatColor, x, y + 2.28, z, 0, 10);
   } else if (placement.type === 'minecart') {
-    batch.box(1.8, 0.9, 1.2, def.woodColor, x, y + 0.55, z);
-    batch.box(1.4, 0.4, 0.9, def.oreColor, x, y + 1.05, z, 0.65);
+    batch.box(1.8, 0.82, 1.2, def.woodColor, x, y + 0.58, z);
+    for (const sx of [-0.62, 0.62]) for (const sz of [-0.62, 0.62]) {
+      batch.push(); batch.translate(x + sx, y + 0.22, z + sz); batch.rotateX(Math.PI / 2);
+      batch.cylinder(0.22, 0.22, 0.12, '#1e293b', 0, 0, 0, 0, 8); batch.pop();
+    }
+    batch.sphere(0.55, 0.34, 0.44, def.oreColor, x, y + 1.02, z, 0.6, 7, 5);
   } else if (placement.type === 'north_temple') {
-    batch.box(0.85, 4.8, 0.85, def.pillarColor, x - 6.5, y + 2.4, z - 5);
-    batch.box(0.85, 4.8, 0.85, def.pillarColor, x + 6.5, y + 2.4, z - 5);
-    batch.box(14.8, 0.7, 1.2, def.roofColor, x, y + 5.0, z - 5);
-    batch.box(5.4, 0.35, 5.4, def.roofColor, x, y + 0.22, z);
-    batch.push(); batch.translate(x, y + 0.45, z); batch.rotateY(timeSec * 1.4);
-    batch.box(4.2, 0.14, 0.55, def.runeColors[0], 0, 0, 0, 0.95);
-    batch.box(0.55, 0.14, 4.2, def.runeColors[1], 0, 0, 0, 0.95);
-    batch.box(1.1, 8.5, 1.1, def.runeColors[2], 0, 4.2, 0, 0.75);
+    // Round temple gate columns + pitched temple roof + circular Bagua Teleport Altar
+    for (const sx of [-6.5, 6.5]) {
+      batch.cylinder(0.56, 0.66, 0.55, '#64748b', x + sx, y + 0.28, z - 5, 0, 10);
+      batch.cylinder(0.42, 0.46, 4.7, def.pillarColor, x + sx, y + 2.6, z - 5, 0, 10);
+    }
+    batch.prismRoof(15.2, 1.65, 2.8, def.roofColor, x, y + 4.95, z - 5, 0, 0.88);
+    // Circular stepped Teleport Platform
+    batch.cylinder(3.2, 3.6, 0.36, '#475569', x, y + 0.18, z, 0, 16);
+    batch.cylinder(2.5, 2.7, 0.18, '#334155', x, y + 0.42, z, 0, 16);
+    batch.push(); batch.translate(x, y + 0.54, z); batch.rotateY(timeSec * 1.4);
+    batch.box(4.4, 0.10, 0.44, def.runeColors[0], 0, 0, 0, 0.95);
+    batch.box(0.44, 0.10, 4.4, def.runeColors[1], 0, 0, 0, 0.95);
+    batch.cylinder(0.42, 0.72, 8.6, def.runeColors[2], 0, 4.3, 0, 0.72, 10);
     batch.pop();
   } else if (placement.type === 'tomb_pillar') {
-    batch.box(0.95, 3.8, 0.95, def.bodyColor, x, y + 1.9, z);
-    batch.box(0.48, 0.48, 0.48, def.flameColor, x, y + 4.05 + Math.sin(timeSec * 5 + x) * 0.08, z, 0.9);
+    batch.cylinder(0.56, 0.64, 0.42, '#475569', x, y + 0.21, z, 0, 10);
+    batch.cylinder(0.44, 0.48, 3.6, def.bodyColor, x, y + 2.0, z, 0, 10);
+    batch.cylinder(0.58, 0.52, 0.32, '#475569', x, y + 3.85, z, 0, 10);
+    batch.sphere(0.28, 0.36, 0.28, def.flameColor, x, y + 4.32 + Math.sin(timeSec * 5 + x) * 0.08, z, 0.92, 8, 6);
   }
 }
 

@@ -1252,28 +1252,29 @@ function renderVillageEnvironment3D(batch) {
   }
   batch.box(26, 10.6, 16, '#6f7e72', 0, 5.3, -44);
 
-  // Distant Floating Immortal Peak Silhouette
-  batch.box(16, 28, 14, '#5a7882', -14, 24, -84);
-  batch.box(10, 36, 10, '#6c8d98',   6, 30, -90);
-  batch.box(12, 22, 10, '#5a7882',  22, 21, -82);
-  batch.box(7, 1.4, 7, '#a7d8e8', 6, 49 + Math.sin(arenaTime * 1.5) * 0.8, -90, 0.4);
+  // Distant Floating Immortal Peak Silhouette (conical rocky peaks + floating isle)
+  batch.cylinder(1.5, 13.0, 32, '#5a7882', -14, 16, -84, 0, 8);
+  batch.cylinder(1.2, 11.0, 42, '#6c8d98',   6, 21, -90, 0, 8);
+  batch.cylinder(1.4, 10.5, 26, '#5a7882',  22, 13, -82, 0, 8);
+  batch.cylinder(4.2, 1.4, 5.2, '#7da7b8', 6, 46 + Math.sin(arenaTime * 1.5) * 0.8, -90, 0.25, 8);
 
-  // Surrounding Basin Mountain Ridges from place/village.json
+  // Surrounding Basin Mountain Ridges (sculpted tapered conical hills)
   for (const r of v.mountainRidges || []) {
-    batch.box(r.w, r.h, r.d, '#4a6b58', r.x, r.h * 0.45, r.z);
+    const rad = Math.max(r.w, r.d) * 0.62;
+    batch.cylinder(rad * 0.16, rad, r.h * 1.15, '#466855', r.x, r.h * 0.52, r.z, 0, 7);
   }
 
-  // 8. All Buildings from place/village.json + building/buildings.json
+  // 8. All Buildings from place/village.js + building/buildings.js
   for (const b of v.buildings || []) {
     drawBuilding3D(batch, b, DATA.buildings, 'village', arenaTime);
   }
 
-  // 9. All Plants from place/village.json + plant/plants.json
+  // 9. All Plants from place/village.js + plant/plants.js
   for (const pl of v.plants || []) {
     drawPlant3D(batch, pl, DATA.plants, 'village', arenaTime);
   }
 
-  // 10. Interactive NPCs, Cushion & Gatherable Nodes
+  // 10. Interactive NPCs, Woven Round Cushion & Natural Gatherable Nodes
   for (const it of villageInteractables) {
     if (it.gathered) continue;
     const gy = getVillageGroundY(it.mx, it.mz);
@@ -1283,24 +1284,29 @@ function renderVillageEnvironment3D(batch) {
       buildNpc3D(batch, it.role, DATA.roles.npcs, arenaTime);
       batch.pop();
       if (it.role === 'chief' && !STATE.village.talkedChief) {
-        batch.box(0.24, 0.72, 0.24, '#facc15', it.mx, gy + 2.75 + Math.sin(arenaTime * 5) * 0.14, it.mz, 0.95);
-        batch.box(0.24, 0.24, 0.24, '#facc15', it.mx, gy + 2.20, it.mz, 0.95);
+        batch.cylinder(0.11, 0.08, 0.58, '#facc15', it.mx, gy + 2.68 + Math.sin(arenaTime * 5) * 0.12, it.mz, 0.95, 7);
+        batch.sphere(0.11, 0.11, 0.11, '#facc15', it.mx, gy + 2.22, it.mz, 0.95, 7, 5);
       }
     } else if (it.kind === 'cushion') {
       const def = DATA.buildings.cushion;
-      batch.box(1.5, 0.22, 1.5, def.outerColor, it.mx, gy + 0.12, it.mz);
-      batch.box(1.0, 0.26, 1.0, def.innerColor, it.mx, gy + 0.16, it.mz, 0.35);
+      batch.cylinder(0.76, 0.82, 0.18, def.outerColor, it.mx, gy + 0.09, it.mz, 0, 12);
+      batch.cylinder(0.54, 0.58, 0.22, def.innerColor, it.mx, gy + 0.14, it.mz, 0.25, 12);
     } else if (it.kind === 'rice') {
       const def = DATA.plants.rice_node;
-      batch.box(0.9, 1.05, 0.9, def.color, it.mx, gy + 0.55 + Math.sin(arenaTime * 4 + it.mx) * 0.08, it.mz, 0.85);
+      const bob = Math.sin(arenaTime * 4 + it.mx) * 0.06;
+      batch.cylinder(0.32, 0.14, 0.95, def.color, it.mx, gy + 0.48 + bob, it.mz, 0.72, 7);
     } else if (it.kind === 'herb') {
       const def = DATA.plants.herb_node;
-      batch.box(0.7, 0.75, 0.7, def.color, it.mx, gy + 0.42 + Math.sin(arenaTime * 4 + it.mz) * 0.08, it.mz, 0.9);
+      const bob = Math.sin(arenaTime * 4 + it.mz) * 0.06;
+      batch.sphere(0.30, 0.22, 0.30, def.color, it.mx, gy + 0.30 + bob, it.mz, 0.65, 7, 5);
+      batch.sphere(0.16, 0.16, 0.16, '#fef08a', it.mx, gy + 0.52 + bob, it.mz, 0.9, 6, 4);
     } else if (it.kind === 'ore') {
       const def = DATA.buildings.ore_node;
-      batch.box(1.3, 1.0, 1.2, def.rockColor, it.mx, gy + 0.5, it.mz);
-      batch.box(0.45, 0.85, 0.45, def.crystalColors[0], it.mx - 0.2, gy + 0.95, it.mz + 0.1, 0.95);
-      batch.box(0.35, 0.65, 0.35, def.crystalColors[1], it.mx + 0.3, gy + 0.85, it.mz - 0.15, 0.95);
+      batch.sphere(0.74, 0.58, 0.68, def.rockColor, it.mx, gy + 0.44, it.mz, 0, 7, 5);
+      batch.push(); batch.translate(it.mx - 0.18, gy + 0.88, it.mz + 0.10); batch.rotateZ(0.24);
+      batch.cylinder(0.02, 0.20, 0.76, def.crystalColors[0], 0, 0, 0, 0.92, 6); batch.pop();
+      batch.push(); batch.translate(it.mx + 0.28, gy + 0.78, it.mz - 0.14); batch.rotateZ(-0.30);
+      batch.cylinder(0.02, 0.16, 0.60, def.crystalColors[1], 0, 0, 0, 0.92, 6); batch.pop();
     }
   }
 }
@@ -1346,20 +1352,22 @@ function renderArena3D() {
     if (STATE.arena === 'home') {
       const [cx, , cz] = to3D(place.core.x, place.core.y, 0);
       const sdef = DATA.buildings.spirit_core;
-      batch.box(1.8, 0.5, 1.8, sdef.baseColor, cx, 0.25, cz);
-      batch.push(); batch.translate(cx, 1.35 + Math.sin(arenaTime * 3) * 0.15, cz); batch.rotateY(arenaTime * 1.4);
-      batch.box(0.85, 1.2, 0.85, sdef.crystalColor, 0, 0, 0, 0.85); batch.pop();
+      batch.cylinder(0.95, 1.12, 0.45, sdef.baseColor, cx, 0.22, cz, 0, 12);
+      batch.push(); batch.translate(cx, 1.42 + Math.sin(arenaTime * 3) * 0.14, cz); batch.rotateY(arenaTime * 1.4);
+      batch.cylinder(0.02, 0.46, 0.85, sdef.crystalColor, 0, 0.42, 0, 0.88, 6);
+      batch.cylinder(0.46, 0.02, 0.70, sdef.crystalColor, 0, -0.35, 0, 0.88, 6);
+      batch.pop();
       for (const b of structures) {
         const [bx, , bz] = to3D(b.x, b.y, 0);
         if (b.type === 'herb') {
-          batch.box(1.2, 0.18, 1.2, '#4d7c0f', bx, 0.09, bz);
-          batch.box(0.35, 0.55, 0.35, '#4ade80', bx, 0.42, bz, 0.5);
+          batch.cylinder(0.68, 0.74, 0.18, '#4d7c0f', bx, 0.09, bz, 0, 10);
+          batch.sphere(0.28, 0.34, 0.28, '#4ade80', bx, 0.38, bz, 0.45, 7, 5);
         } else if (b.type === 'tower') {
-          batch.box(1.0, 1.8, 1.0, '#78350f', bx, 0.9, bz);
-          batch.box(1.3, 0.35, 1.3, '#f59e0b', bx, 1.95, bz, 0.25);
+          batch.cylinder(0.48, 0.56, 1.8, '#78350f', bx, 0.9, bz, 0, 8);
+          batch.cylinder(0.05, 0.88, 0.55, '#f59e0b', bx, 2.05, bz, 0.2, 6);
         } else {
-          batch.box(0.75, 2.2, 0.75, '#334155', bx, 1.1, bz);
-          batch.box(0.55, 0.55, 0.55, '#38bdf8', bx, 2.45 + Math.sin(arenaTime * 6) * 0.1, bz, 0.95);
+          batch.cylinder(0.36, 0.42, 2.15, '#334155', bx, 1.08, bz, 0, 8);
+          batch.sphere(0.30, 0.30, 0.30, '#38bdf8', bx, 2.45 + Math.sin(arenaTime * 6) * 0.1, bz, 0.95, 8, 6);
         }
       }
     }
@@ -1368,15 +1376,15 @@ function renderArena3D() {
   // Hazards
   for (const hz of hazards) {
     const [hx, hy, hz3] = to3D(hz.x, hz.y, 0);
-    const sz = hz.r * U2M * 1.75;
+    const rad = hz.r * U2M * 0.92;
     if (hz.type === 'gas') {
-      batch.box(sz, 0.08, sz, '#4ade80', hx, hy + 0.05, hz3, 0.35);
+      batch.cylinder(rad, rad, 0.06, '#4ade80', hx, hy + 0.04, hz3, 0.35, 14);
       for (let i = 0; i < 3; i++) {
         const a = arenaTime * 1.5 + i * 2.1;
-        batch.box(0.45, 0.45, 0.45, '#86efac', hx + Math.cos(a) * sz * 0.25, hy + 0.45 + Math.sin(arenaTime * 3 + i) * 0.2, hz3 + Math.sin(a) * sz * 0.25, 0.55);
+        batch.sphere(0.28, 0.24, 0.28, '#86efac', hx + Math.cos(a) * rad * 0.45, hy + 0.45 + Math.sin(arenaTime * 3 + i) * 0.2, hz3 + Math.sin(a) * rad * 0.45, 0.55, 7, 4);
       }
     } else {
-      batch.box(sz, 0.06, sz, '#0284c7', hx, hy + 0.04, hz3, 0.35);
+      batch.cylinder(rad, rad, 0.05, '#0284c7', hx, hy + 0.03, hz3, 0.35, 14);
     }
   }
 
@@ -1395,8 +1403,8 @@ function renderArena3D() {
     buildMonster3D(batch, e.kind, arenaTime + e.seed, e.hitFlash, e.windup, e.armorBroken);
     batch.pop();
     if (e.windup > 0) {
-      const s = 1.6 + Math.sin(arenaTime * 22) * 0.15;
-      batch.box(s, 0.05, s, '#ef4444', ex, ey + 0.04, ez, 0.9);
+      const s = 0.85 + Math.sin(arenaTime * 22) * 0.08;
+      batch.cylinder(s, s, 0.04, '#ef4444', ex, ey + 0.03, ez, 0.9, 14);
     }
   }
 
@@ -1584,8 +1592,9 @@ const STUDIO_ANIMS = [
 ];
 
 function buildStudioGeometry(batch, t) {
-  batch.box(3.4, 0.18, 3.4, '#1e293b', 0, -0.09, 0);
-  batch.box(2.7, 0.05, 2.7, '#38bdf8', 0, 0.03, 0, 0.35);
+  batch.cylinder(1.65, 1.85, 0.22, '#1e293b', 0, -0.11, 0, 0, 20);
+  batch.cylinder(1.42, 1.46, 0.04, '#b45309', 0, 0.015, 0, 0.15, 20);
+  batch.cylinder(1.34, 1.36, 0.05, '#1e3a5f', 0, 0.025, 0, 0.12, 20);
   if (STUDIO.model === 'hero' || STUDIO.model === 'child') {
     const isChild = STUDIO.model === 'child';
     const airH = STUDIO.anim === 'jump' ? Math.abs(Math.sin(t * 3.8)) * 0.95 + 0.15 : 0;
@@ -1631,11 +1640,11 @@ function renderStudio3D(dt) {
   studioRenderer.render(studioBatch, M4.multiply(proj, view), camPos, [0.05, 0.08, 0.14], [0.55, 0.9, 0.55]);
 
   const statsEl = document.getElementById('studioMeshStats');
-  if (statsEl) statsEl.textContent = `组件: ${studioBatch.boxCount} 块 · 顶点: ${studioBatch.count} · 实时WebGL光照`;
+  if (statsEl) statsEl.textContent = `写实曲面部件: ${studioBatch.boxCount} · 顶点: ${studioBatch.count} · 物理高光光照`;
 }
 
 function exportCurrentModelOBJ() {
-  const b = new MeshBatch(2500);
+  const b = new MeshBatch(40000);
   b.reset(true);
   buildStudioGeometry(b, STUDIO.time);
   const content = `# Exported from Xiuxian 3D Game\no ${STUDIO.model}\n${b.objVerts.join('\n')}\n${b.objFaces.join('\n')}\n`;
@@ -2176,14 +2185,14 @@ function bootstrap() {
     if (!DATA || !DATA.roles || !DATA.places || !DATA.places.village) throw new Error("Missing GAME_DATA files");
     combatRenderer = new Renderer3D(document.getElementById('glCanvas'));
     studioRenderer = new Renderer3D(document.getElementById('studioCanvas'));
-    combatBatch = new MeshBatch(5200);
-    studioBatch = new MeshBatch(2500);
+    combatBatch = new MeshBatch(150000);
+    studioBatch = new MeshBatch(35000);
     fxCanvas = document.getElementById('fxCanvas');
     fxCtx = fxCanvas.getContext('2d');
     mapCanvas = document.getElementById('mapCanvas');
     mapCtx = mapCanvas.getContext('2d');
 
-    document.getElementById('engineBadge').textContent = combatRenderer.isWebGL ? 'WebGL 3D · 模块化' : '3D软光栅';
+    document.getElementById('engineBadge').textContent = combatRenderer.isWebGL ? 'WebGL 3D · 写实模型' : '3D软光栅';
 
     setupInputs();
     initVillageWorld();

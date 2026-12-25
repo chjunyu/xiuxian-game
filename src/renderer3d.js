@@ -1,4 +1,5 @@
-import { M4, hexToRgb } from './math3d.js';
+(function () {
+const { M4, hexToRgb } = window.XX;
 
 const CUBE_FACES = [
   { n: [ 0, 0, 1], v: [[-0.5,-0.5, 0.5],[ 0.5,-0.5, 0.5],[ 0.5, 0.5, 0.5],[-0.5, 0.5, 0.5]] },
@@ -9,7 +10,7 @@ const CUBE_FACES = [
   { n: [-1, 0, 0], v: [[-0.5,-0.5,-0.5],[-0.5,-0.5, 0.5],[-0.5, 0.5, 0.5],[-0.5, 0.5,-0.5]] }
 ];
 
-export class MeshBatch {
+class MeshBatch {
   constructor(maxBoxes = 4600) {
     this.data = new Float32Array(maxBoxes * 36 * 10);
     this.count = 0;
@@ -95,7 +96,7 @@ export class MeshBatch {
   }
 }
 
-export class Renderer3D {
+class Renderer3D {
   constructor(canvas) {
     this.canvas = canvas;
     this.gl = canvas.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true })
@@ -236,3 +237,8 @@ export class Renderer3D {
     }
   }
 }
+
+window.XX = window.XX || {};
+window.XX.MeshBatch = MeshBatch;
+window.XX.Renderer3D = Renderer3D;
+})();

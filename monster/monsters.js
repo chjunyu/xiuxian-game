@@ -1,4 +1,6 @@
-{
+window.GAME_DATA = window.GAME_DATA || {};
+window.GAME_DATA.places = window.GAME_DATA.places || {};
+window.GAME_DATA.monsters = {
   "bug": {
     "name": "稻田灵虫",
     "modelType": "bug",
@@ -6,7 +8,7 @@
     "atk": 5,
     "spd": 46,
     "r": 13,
-    "colRadius": 0.40,
+    "colRadius": 0.4,
     "colHeight": 0.65,
     "metalArmor": false,
     "qi": 6,
@@ -20,7 +22,7 @@
     "atk": 7,
     "spd": 62,
     "r": 14,
-    "colRadius": 0.40,
+    "colRadius": 0.4,
     "colHeight": 0.72,
     "metalArmor": false,
     "qi": 8,
@@ -125,4 +127,4 @@
     "stone": 40,
     "isBoss": true
   }
-}
+};

@@ -1,27 +1,12 @@
 // Modular 3D Xianxia Game Controller (data loaded from Role/, plant/, building/, monster/, place/)
-import { loadGameData } from './loader.js';
-import { M4 } from './math3d.js';
-import { MeshBatch, Renderer3D } from './renderer3d.js';
-import { ensureAudio, playSfx, toggleSound as toggleAudioState } from './audio.js';
-import {
-  buildHumanoid3D,
-  buildNpc3D,
-  buildMonster3D,
-  drawPlant3D,
-  drawBuilding3D
-} from './models.js';
-import {
-  STEP_HEIGHT,
-  getVillageGroundY,
-  getTerrainY,
-  getVillageZoneInfo,
-  buildSceneColliders,
-  getSupportY,
-  resolveStaticCollisions3D,
-  resolveCeilingCollision3D,
-  resolveCylinderSeparation,
-  drawCollidersDebug3D
-} from './physics.js';
+(function () {
+const {
+  M4, MeshBatch, Renderer3D, ensureAudio, playSfx, toggleAudioState,
+  buildHumanoid3D, buildNpc3D, buildMonster3D, drawPlant3D, drawBuilding3D,
+  STEP_HEIGHT, getVillageGroundY, getTerrainY, getVillageZoneInfo,
+  buildSceneColliders, getSupportY, resolveStaticCollisions3D,
+  resolveCeilingCollision3D, resolveCylinderSeparation, drawCollidersDebug3D
+} = window.XX;
 
 let DATA = null;
 const W = 640, H = 400;
@@ -2183,11 +2168,12 @@ Object.assign(window, {
   }
 });
 
-async function bootstrap() {
+function bootstrap() {
   const overlay = document.getElementById('loadingOverlay');
   const statusEl = document.getElementById('loadingStatus');
   try {
-    DATA = await loadGameData();
+    DATA = window.GAME_DATA;
+    if (!DATA || !DATA.roles || !DATA.places || !DATA.places.village) throw new Error("Missing GAME_DATA files");
     combatRenderer = new Renderer3D(document.getElementById('glCanvas'));
     studioRenderer = new Renderer3D(document.getElementById('studioCanvas'));
     combatBatch = new MeshBatch(5200);
@@ -2215,3 +2201,5 @@ async function bootstrap() {
 }
 
 bootstrap();
+
+})();

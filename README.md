@@ -3,11 +3,7 @@
 基于纯原生 **WebGL 3D 骨骼体素引擎 + 数据驱动 JSON 模块化架构** 打造的修仙动作 RPG（参考《亡灵杀手：夏侯惇》高机动连斩与《新手村盆地》6 大分区设计）。
 
 > **在线试玩（GitHub Pages）**：`https://chjunyu.github.io/xiuxian-game/`  
-> **本地运行**：由于浏览器安全策略限制 `file://` 直接 `fetch()` JSON 文件，请在项目根目录运行：
-> ```bash
-> python3 -m http.server 8000
-> ```
-> 然后打开 `http://localhost:8000/`。
+> **本地运行**：直接**双击 `index.html`** 即可秒开游玩（无需搭建本地服务器，无 CORS 报错）！
 
 ---
 
@@ -15,29 +11,28 @@
 
 ```text
 xiuxian-game/
-├── index.html                 # 主页面入口（干净的 UI 结构，引入 css/ 与 src/game.js）
+├── index.html                 # 主页面入口（干净的 UI 结构，直接双击即可打开游玩）
 ├── Role/                      # 【玩家角色、武器与修炼配置】
-│   ├── roles.json             #   主号、子号（3D灵童）、道袍配色、NPC 外观与碰撞半径/身高
-│   ├── weapons.json           #   18般3D兵器属性（伤害、攻距、扇形角、击飞）
-│   └── cultivation.json       #   24节气、先天八卦、丹田属性、72地煞、十境树、17大成就
+│   ├── roles.js               #   主号、子号（3D灵童）、道袍配色、NPC 外观与碰撞半径/身高
+│   ├── weapons.js             #   18般3D兵器属性（伤害、攻距、扇形角、击飞）
+│   └── cultivation.js         #   24节气、先天八卦、丹田属性、72地煞、十境树、17大成就
 ├── plant/                     # 【植物外观与树干碰撞数据】
-│   └── plants.json            #   千年古树、迷雾松树、灵谷稻田、发光采集物（含树干碰撞体）
+│   └── plants.js              #   千年古树、迷雾松树、灵谷稻田、发光采集物（含树干碰撞体）
 ├── building/                  # 【建筑物外观与3D实体碰撞数据】
-│   └── buildings.json         #   民居、村长祠堂、牌坊（可穿拱门+顶梁碰撞）、凉亭（4柱+可跳顶）、熔炉、木桥护栏、矿车、石棺、箭塔等
+│   └── buildings.js           #   民居、村长祠堂、牌坊（可穿拱门+顶梁碰撞）、凉亭（4柱+可跳顶）、熔炉、木桥护栏、矿车、石棺、箭塔等
 ├── monster/                   # 【怪物数值、模型与3D体积高度数据】
-│   └── monsters.json          #   灵虫、野兔、石精、野猪王Boss、灰狼、古墓尸傀、青铜甲傀、尸王Boss（含 colRadius & colHeight）
+│   └── monsters.js            #   灵虫、野兔、石精、野猪王Boss、灰狼、古墓尸傀、青铜甲傀、尸王Boss（含 colRadius & colHeight）
 ├── place/                     # 【各地图场景坐标与分布数据】
-│   ├── village.json           #   120m×120m 青云盆地新手村（6区建筑/植物/NPC/采集点/怪物坐标）
-│   ├── wild.json              #   青州山野场景分布
-│   ├── tomb.json              #   青州古修残墓（沼气/水洼/石棺/怪物坐标）
-│   ├── home.json              #   凡乡小家园塔防布局
-│   └── world_map.json         #   九州大地图、12仙岛坐标与情报说明
+│   ├── village.js             #   120m×120m 青云盆地新手村（6区建筑/植物/NPC/采集点/怪物坐标）
+│   ├── wild.js                #   青州山野场景分布
+│   ├── tomb.js                #   青州古修残墓（沼气/水洼/石棺/怪物坐标）
+│   ├── home.js                #   凡乡小家园塔防布局
+│   └── world_map.js           #   九州大地图、12仙岛坐标与情报说明
 ├── src/                       # 【3D 引擎与核心逻辑模块】
-│   ├── loader.js              #   并行加载全部 11 份 JSON 配置文件
 │   ├── math3d.js              #   4×4 矩阵与投影数学库
 │   ├── renderer3d.js          #   WebGL 3D 渲染管线（含晨雾线性雾效 + 软光栅回退）
 │   ├── physics.js             #   3D 实体防穿模碰撞 + 高矮机制（自动上台阶、穿拱门、登房顶/石棺、跃过矮怪）
-│   ├── models.js              #   读取 JSON 动态生成 3D 人物、NPC、怪物、建筑与植物模型
+│   ├── models.js              #   读取数据动态生成 3D 人物、NPC、怪物、建筑与植物模型
 │   ├── audio.js               #   Web Audio API 实时合成音效
 │   └── game.js                #   主游戏循环、战斗、新手村任务、鉴赏台与 UI 绑定
 ├── css/

@@ -1,9 +1,10 @@
+(function () {
 // 3D Collision, Elevation (高矮机制), Step-Up, Walkable Roofs & Anti-Clipping Engine
 
-export const STEP_HEIGHT = 0.65; // Auto step-up height (stairs, curbs, low platforms)
+const STEP_HEIGHT = 0.65; // Auto step-up height (stairs, curbs, low platforms)
 
 // 120m x 120m Starter Village 6-Zone Elevation Heightfield
-export function getVillageGroundY(wx, wz) {
+function getVillageGroundY(wx, wz) {
   const onSouthBridge = wx >= -21 && wx <= -13 && Math.abs(wz - 22) <= 3.4;
   const onNorthBridge = wx >= -21 && wx <= -13 && Math.abs(wz + 8) <= 3.4;
   if (onSouthBridge || onNorthBridge) {
@@ -38,11 +39,11 @@ export function getVillageGroundY(wx, wz) {
   return y;
 }
 
-export function getTerrainY(arenaMode, wx, wz) {
+function getTerrainY(arenaMode, wx, wz) {
   return arenaMode === 'village' ? getVillageGroundY(wx, wz) : 0;
 }
 
-export function getVillageZoneInfo(wx, wz) {
+function getVillageZoneInfo(wx, wz) {
   if (wx >= -18 && wx <= 18 && wz < -12) return '⑥ 正北 · 北山与仙门出口';
   if (wx < -18 && wz > 2) return '③ 西南 · 灵谷稻田';
   if (wx < -18 && wz <= 2) return '④ 西北 · 迷雾森林';
@@ -67,7 +68,7 @@ function pushDefColliders(out, def, x, baseY, z, scale = 1.0, tag = '') {
   }
 }
 
-export function buildSceneColliders(arenaMode, data, state) {
+function buildSceneColliders(arenaMode, data, state) {
   const colliders = [];
   const place = data.places[arenaMode];
   if (!place) return colliders;
@@ -126,7 +127,7 @@ export function buildSceneColliders(arenaMode, data, state) {
 }
 
 // Compute highest walkable surface (terrain OR top of solid object) directly under (wx, wz)
-export function getSupportY(wx, wz, footY, radius, baseTerrainY, colliders) {
+function getSupportY(wx, wz, footY, radius, baseTerrainY, colliders) {
   let supportY = baseTerrainY;
   const r = radius * 0.72;
   for (let i = 0; i < colliders.length; i++) {
@@ -142,7 +143,7 @@ export function getSupportY(wx, wz, footY, radius, baseTerrainY, colliders) {
 }
 
 // Resolve Horizontal Circle-vs-AABB Collisions respecting 3D Height & Head Clearance (NO CLIPPING!)
-export function resolveStaticCollisions3D(wx, wz, footY, radius, actorHeight, colliders) {
+function resolveStaticCollisions3D(wx, wz, footY, radius, actorHeight, colliders) {
   let x = wx, z = wz;
   let hitWall = false;
   const headY = footY + actorHeight;
@@ -189,7 +190,7 @@ export function resolveStaticCollisions3D(wx, wz, footY, radius, actorHeight, co
 }
 
 // Head-clearance ceiling check when jumping under archways/pavilion roofs
-export function resolveCeilingCollision3D(wx, wz, footY, vh, radius, actorHeight, colliders) {
+function resolveCeilingCollision3D(wx, wz, footY, vh, radius, actorHeight, colliders) {
   if (vh <= 0) return { footY, vh };
   const r = radius * 0.7;
   for (let i = 0; i < colliders.length; i++) {
@@ -205,7 +206,7 @@ export function resolveCeilingCollision3D(wx, wz, footY, vh, radius, actorHeight
 
 // Dynamic 3D Cylinder Separation (Player <-> NPC, Player <-> Monsters, Monster <-> Monster)
 // Allows leaping OVER shorter monsters when airborne!
-export function resolveCylinderSeparation(ax, az, aFootY, aR, aH, bx, bz, bFootY, bR, bH, weightA = 0.5) {
+function resolveCylinderSeparation(ax, az, aFootY, aR, aH, bx, bz, bFootY, bR, bH, weightA = 0.5) {
   // Vertical clearance check: jump cleanly over shorter entities!
   if (aFootY >= bFootY + bH - 0.15 || bFootY >= aFootY + aH - 0.15) return null;
   const dx = ax - bx, dz = az - bz;
@@ -224,7 +225,7 @@ export function resolveCylinderSeparation(ax, az, aFootY, aR, aH, bx, bz, bFootY
 }
 
 // Optional Debug Visualization of 3D Colliders (toggled via 📦 碰撞体 button)
-export function drawCollidersDebug3D(batch, colliders) {
+function drawCollidersDebug3D(batch, colliders) {
   for (const b of colliders) {
     const w = b.maxX - b.minX;
     const h = b.maxY - b.minY;
@@ -245,3 +246,7 @@ export function drawCollidersDebug3D(batch, colliders) {
     batch.box(th, h, th, '#fbbf24', b.maxX, b.minY + h * 0.5, b.maxZ, 0.85);
   }
 }
+
+window.XX = window.XX || {};
+Object.assign(window.XX, { STEP_HEIGHT, getVillageGroundY, getTerrainY, getVillageZoneInfo, buildSceneColliders, getSupportY, resolveStaticCollisions3D, resolveCeilingCollision3D, resolveCylinderSeparation, drawCollidersDebug3D });
+})();

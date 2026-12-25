@@ -259,7 +259,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-sm font-bold">🧊 3D 人物骨骼模型鉴赏台（拖拽 360° 旋转 · 滚轮缩放）</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">数据直接读取自 <code>Role/roles.json</code> 与 <code>monster/monsters.json</code>，支持动作预览、换装与 .OBJ 导出。</p>
+            <p class="text-xs text-[var(--muted-foreground)]">数据直接读取自 <code>Role/roles.js</code> 与 <code>monster/monsters.js</code>，支持动作预览、换装与 .OBJ 导出。</p>
           </div>
           <div class="flex items-center gap-1.5 text-xs">
             <button id="autoSpinBtn" onclick="toggleStudioSpin()" class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--content)] font-semibold">
@@ -295,7 +295,7 @@
           <div id="studioAnimGrid" class="grid grid-cols-3 gap-1.5 text-xs"></div>
         </div>
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2.5">
-          <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">外观定制（修改 Role/roles.json 即可扩展）</h3>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">外观定制（修改 Role/roles.js 即可扩展）</h3>
           <div class="space-y-1.5 text-xs">
             <div class="text-[var(--muted-foreground)]">道袍主色：</div>
             <div id="robeColorGrid" class="flex flex-wrap gap-1.5"></div>
@@ -314,7 +314,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-sm font-bold">九州大地图 · 9州 · 12仙岛 · 24星辰 · 360微域</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">数据源自 <code>place/world_map.json</code>，点击地图节点查看地脉与情报。</p>
+            <p class="text-xs text-[var(--muted-foreground)]">数据源自 <code>place/world_map.js</code>，点击地图节点查看地脉与情报。</p>
           </div>
           <button onclick="advanceSolarTerm()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--content)] border border-[var(--border)] hover:opacity-85">
             🌌 推演下一节气（24星辰轮转）
@@ -439,7 +439,7 @@
       <div class="lg:col-span-6 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-3">
         <div>
           <h2 class="text-sm font-bold">拜师学艺 · 护道结缘 · 传道授业</h2>
-          <p class="text-xs text-[var(--muted-foreground)]">培育子嗣后可切换为独立 3D 灵童子号出战，外观数据配置在 <code>Role/roles.json</code>。</p>
+          <p class="text-xs text-[var(--muted-foreground)]">培育子嗣后可切换为独立 3D 灵童子号出战，外观数据配置在 <code>Role/roles.js</code>。</p>
         </div>
 
         <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2">
@@ -516,7 +516,25 @@
     </section>
   </div>
 
-  <!-- Modular ES Game Entry -->
-  <script type="module" src="./src/game.js"></script>
+  <!-- Modular Data Configs (Works directly via file:// double-click AND GitHub Pages!) -->
+  <script src="./Role/roles.js"></script>
+  <script src="./Role/weapons.js"></script>
+  <script src="./Role/cultivation.js"></script>
+  <script src="./plant/plants.js"></script>
+  <script src="./building/buildings.js"></script>
+  <script src="./monster/monsters.js"></script>
+  <script src="./place/village.js"></script>
+  <script src="./place/wild.js"></script>
+  <script src="./place/tomb.js"></script>
+  <script src="./place/home.js"></script>
+  <script src="./place/world_map.js"></script>
+
+  <!-- 3D Engine & Physics Modules -->
+  <script src="./src/math3d.js"></script>
+  <script src="./src/renderer3d.js"></script>
+  <script src="./src/audio.js"></script>
+  <script src="./src/physics.js"></script>
+  <script src="./src/models.js"></script>
+  <script src="./src/game.js"></script>
 </body>
 </html>

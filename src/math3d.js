@@ -1,5 +1,6 @@
 // 3D Matrix Math & Color Utilities
-export const M4 = {
+(function () {
+const M4 = {
   identity() {
     const m = new Float32Array(16);
     m[0] = m[5] = m[10] = m[15] = 1;
@@ -102,7 +103,12 @@ export const M4 = {
   }
 };
 
-export function hexToRgb(hex) {
+function hexToRgb(hex) {
   const n = parseInt(hex.replace('#', ''), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
+
+window.XX = window.XX || {};
+window.XX.M4 = M4;
+window.XX.hexToRgb = hexToRgb;
+})();

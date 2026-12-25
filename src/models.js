@@ -1,7 +1,8 @@
 // Data-Driven 3D Models Builder (reads from Role/, plant/, building/, monster/ JSON configs)
-import { getTerrainY } from './physics.js';
+(function () {
+const { getTerrainY } = window.XX;
 
-export function buildWeapon3D(batch, weaponId) {
+function buildWeapon3D(batch, weaponId) {
   batch.push();
   if (weaponId === 'sword') {
     batch.box(0.08, 0.28, 0.08, '#451a03', 0, -0.05, 0);
@@ -34,7 +35,7 @@ export function buildWeapon3D(batch, weaponId) {
   batch.pop();
 }
 
-export function buildHumanoid3D(batch, opts) {
+function buildHumanoid3D(batch, opts) {
   const {
     roleDef,
     isChild = false,
@@ -186,7 +187,7 @@ export function buildHumanoid3D(batch, opts) {
   batch.pop();
 }
 
-export function buildNpc3D(batch, role, npcDefs, time) {
+function buildNpc3D(batch, role, npcDefs, time) {
   const def = npcDefs ? npcDefs[role] : null;
   const bob = Math.sin(time * 2.8) * 0.03;
   batch.push();
@@ -226,7 +227,7 @@ export function buildNpc3D(batch, role, npcDefs, time) {
   batch.pop();
 }
 
-export function buildMonster3D(batch, kind, time, hitFlash, windup, armorBroken) {
+function buildMonster3D(batch, kind, time, hitFlash, windup, armorBroken) {
   batch.push();
   const flash = hitFlash > 0 ? 0.85 : 0;
 
@@ -385,7 +386,7 @@ export function buildMonster3D(batch, kind, time, hitFlash, windup, armorBroken)
 }
 
 // Render any plant defined in plant/plants.json at placement (x, z, scale)
-export function drawPlant3D(batch, placement, plantDefs, arenaMode, timeSec) {
+function drawPlant3D(batch, placement, plantDefs, arenaMode, timeSec) {
   const def = plantDefs[placement.type];
   if (!def) return;
   const x = placement.x, z = placement.z, s = placement.scale || 1.0;
@@ -423,7 +424,7 @@ export function drawPlant3D(batch, placement, plantDefs, arenaMode, timeSec) {
 }
 
 // Render any building defined in building/buildings.json at placement (x, z, scale)
-export function drawBuilding3D(batch, placement, buildingDefs, arenaMode, timeSec) {
+function drawBuilding3D(batch, placement, buildingDefs, arenaMode, timeSec) {
   const def = buildingDefs[placement.type];
   if (!def) return;
   const x = placement.x, z = placement.z, s = placement.scale || 1.0;
@@ -498,3 +499,7 @@ export function drawBuilding3D(batch, placement, buildingDefs, arenaMode, timeSe
     batch.box(0.48, 0.48, 0.48, def.flameColor, x, y + 4.05 + Math.sin(timeSec * 5 + x) * 0.08, z, 0.9);
   }
 }
+
+window.XX = window.XX || {};
+Object.assign(window.XX, { buildWeapon3D, buildHumanoid3D, buildNpc3D, buildMonster3D, drawPlant3D, drawBuilding3D });
+})();

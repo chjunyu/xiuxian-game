@@ -1,8 +1,9 @@
 // Procedural Web Audio API SFX Engine
+(function () {
 let audioCtx = null;
 let soundEnabled = true;
 
-export function ensureAudio() {
+function ensureAudio() {
   if (!soundEnabled) return null;
   if (!audioCtx) {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -12,7 +13,7 @@ export function ensureAudio() {
   return audioCtx;
 }
 
-export function playSfx(type) {
+function playSfx(type) {
   const ctx = ensureAudio();
   if (!ctx) return;
   const now = ctx.currentTime;
@@ -48,7 +49,13 @@ export function playSfx(type) {
   }
 }
 
-export function toggleSound() {
+function toggleAudioState() {
   soundEnabled = !soundEnabled;
   return soundEnabled;
 }
+
+window.XX = window.XX || {};
+window.XX.ensureAudio = ensureAudio;
+window.XX.playSfx = playSfx;
+window.XX.toggleAudioState = toggleAudioState;
+})();

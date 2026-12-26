@@ -192,15 +192,18 @@
         <!-- Combat Action Controls -->
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="flex flex-wrap items-center gap-1.5">
-            <button onpointerdown="triggerAttack()" class="px-2 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] border border-[var(--border)] font-semibold active:scale-95">⚔️ 斩击/下劈 [J]</button>
-            <button onpointerdown="triggerJump()" class="px-2 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/50 text-emerald-500 font-semibold active:scale-95">🦘 轻功跳 [Space]</button>
+            <button onpointerdown="triggerAttack()" class="px-2 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] border border-[var(--border)] font-semibold active:scale-95">⚔️ 三连斩/拳 [J]</button>
+            <button onpointerdown="triggerChargedAttack()" class="px-2 py-1.5 rounded-lg bg-amber-600/25 border border-amber-500/60 text-amber-400 font-semibold active:scale-95">⚡ 蓄力/气波 [长按J]</button>
+            <button onpointerdown="triggerBlockStart()" onpointerup="triggerBlockEnd()" onpointerleave="triggerBlockEnd()" class="px-2 py-1.5 rounded-lg bg-cyan-500/20 border border-cyan-500/50 text-cyan-400 font-semibold active:scale-95">🛡️ 格挡/弹反 [R]</button>
+            <button onpointerdown="triggerJump()" class="px-2 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/50 text-emerald-500 font-semibold active:scale-95">🦘 轻功/滑翔 [Space]</button>
             <button onpointerdown="triggerInteract()" class="px-2 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/50 text-amber-500 font-semibold active:scale-95">💬 交互/采集 [F]</button>
-            <button onpointerdown="triggerDodge()" class="px-2 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] font-semibold active:scale-95">💨 闪避 [Shift/右键]</button>
-            <button onpointerdown="triggerTiangang()" class="px-2 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/50 text-purple-400 font-semibold active:scale-95">✨ 天罡 [K]</button>
-            <button onpointerdown="triggerDisha()" class="px-2 py-1.5 rounded-lg bg-sky-500/20 border border-sky-500/50 text-sky-400 font-semibold active:scale-95">🧪 地煞 [L]</button>
+            <button onpointerdown="triggerDodge()" class="px-2 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] font-semibold active:scale-95">💨 瞬步/冲刺 [Shift]</button>
+            <button onpointerdown="triggerTiangang()" class="px-2 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/50 text-purple-400 font-semibold active:scale-95">✨ 御剑天罡 [K]</button>
+            <button onpointerdown="triggerDisha()" class="px-2 py-1.5 rounded-lg bg-sky-500/20 border border-sky-500/50 text-sky-400 font-semibold active:scale-95">🧪 结印地煞 [L]</button>
+            <button id="walkToggleBtn" onclick="toggleWalkMode()" class="px-2 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] font-semibold active:scale-95">🏃 步态：奔跑 [Alt]</button>
             <button id="potionBtn" onclick="useHealPotion()" class="hidden px-2 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/50 text-rose-400 font-semibold active:scale-95">💊 回血丹 [H]</button>
           </div>
-          <span class="text-[var(--muted-foreground)] hidden sm:inline">WASD移动 · Space二段跳登房顶 · C看碰撞体 · Q/E转镜头</span>
+          <span class="text-[var(--muted-foreground)] hidden sm:inline">WASD移动 · 按住Shift御风冲刺 · 空中按住Space轻功滑翔 · 长按J蓄力重击/气功波 · R格挡弹反 · Alt切换慢步</span>
         </div>
       </div>
 
@@ -291,8 +294,11 @@
           <div id="studioModelGrid" class="grid grid-cols-2 gap-1.5 text-xs"></div>
         </div>
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2">
-          <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">骨骼动作预览</h3>
-          <div id="studioAnimGrid" class="grid grid-cols-3 gap-1.5 text-xs"></div>
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">骨骼动作预览（27套动作）</h3>
+            <span class="text-[11px] text-amber-400">移动 / 生活 / 战斗</span>
+          </div>
+          <div id="studioAnimGrid" class="grid grid-cols-3 gap-1 text-[11px] max-h-56 overflow-y-auto pr-1"></div>
         </div>
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2.5">
           <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">外观定制（修改 Role/roles.js 即可扩展）</h3>
@@ -609,7 +615,7 @@
 
   <!-- Modular Data Configs (Works directly via file:// double-click AND GitHub Pages!) -->
   <script src="./Role/roles.js"></script>
-  <script src="./Role/weapons.js"></script>
+  <script src="./Role/weapons.js?v=2026anim1"></script>
   <script src="./Role/cultivation.js"></script>
   <script src="./Role/acupoints.js"></script>
   <script src="./plant/plants.js"></script>
@@ -626,8 +632,8 @@
   <script src="./src/renderer3d.js"></script>
   <script src="./src/audio.js"></script>
   <script src="./src/physics.js"></script>
-  <script src="./src/models.js"></script>
+  <script src="./src/models.js?v=2026anim1"></script>
   <script src="./src/acupoint_viewer.js"></script>
-  <script src="./src/game.js"></script>
+  <script src="./src/game.js?v=2026anim1"></script>
 </body>
 </html>

@@ -47,7 +47,8 @@ const STATE = {
   heroRobe: '#2563eb',
   weaponId: 'sword',
   dishaId: 'fire',
-  mastery: { sword: 18, blade: 12, spear: 10, fan: 15 },
+  mastery: { sword: 18, blade: 12, spear: 10, fan: 15, fist: 15 },
+  walkMode: false,
   mentorJoined: false,
   partnerAffinity: 30,
   child: null,
@@ -92,6 +93,8 @@ let villageInteractables = [];
 let arenaTime = 0, slowMoTimer = 0, screenShake = 0, flashRed = 0, scorchTimer = 0;
 let buildMode = null, homeWave = 0, homeCoreHp = 100, tombPressure = 0, tombLootBag = [];
 let enemies = [], particles = [], slashes = [], hazards = [], chests = [], structures = [], floatingTexts = [];
+let afterimages = [], projectiles = [];
+let afterimageTick = 0;
 const keys = {};
 
 let player = {
@@ -104,7 +107,12 @@ let player = {
   atkCd: 0, comboStep: 0, comboTimer: 0, hitCombo: 0, hitComboTimer: 0,
   dodgeCd: 0, dodgeTimer: 0, invuln: 0,
   charging: false, chargeTime: 0,
-  attackAnim: 0, moveTarget: null
+  attackAnim: 0, attackDur: 0.24, lastAttackPose: 'slash_1',
+  combatTimer: 0,
+  actionPose: null, actionTimer: 0, actionDur: 0.5, workTool: null,
+  blocking: false, parryWindow: 0,
+  sprinting: false, gliding: false,
+  moveTarget: null
 };
 
 // Coordinate conversion between logical (x, y) and 3D world meters (wx, wy, wz)
@@ -269,6 +277,7 @@ function enterArena(mode) {
   STATE.arena = mode;
   STATE.explored = Math.min(360, STATE.explored + (mode === 'village' ? 0 : 1));
   enemies = []; particles = []; slashes = []; hazards = []; chests = []; structures = []; floatingTexts = [];
+  afterimages = []; projectiles = [];
   tombPressure = 0; tombLootBag = []; buildMode = null; homeWave = 0; homeCoreHp = 100;
 
   player.maxHp = STATE.activeChar === 'child' ? 115 : (120 + STATE.realm * 45);
@@ -276,6 +285,10 @@ function enterArena(mode) {
   player.mp = player.maxMp;
   player.vx = 0; player.vy = 0;
   player.vh = 0; player.jumpCount = 0; player.jumpSpin = 0; player.plunging = false;
+  player.actionPose = null; player.actionTimer = 0; player.workTool = null;
+  player.blocking = false; player.parryWindow = 0; player.charging = false; player.chargeTime = 0;
+  player.sprinting = false; player.gliding = false;
+  player.combatTimer = mode === 'village' ? 0 : 4.0;
   player.moveTarget = null;
   document.getElementById('arenaOverlay').classList.add('hidden');
   document.getElementById('tombExtractBtn').classList.add('hidden');
@@ -367,6 +380,44 @@ function getNearestVillageInteractable() {
   return best;
 }
 
+function playPlayerAction(pose, dur = 0.55, tool = null) {
+  player.actionPose = pose;
+  player.actionTimer = dur;
+  player.actionDur = dur;
+  player.workTool = tool;
+}
+
+function toggleWalkMode() {
+  STATE.walkMode = !STATE.walkMode;
+  const btn = document.getElementById('walkToggleBtn');
+  if (btn) btn.textContent = STATE.walkMode ? '🚶 步态：慢步 [Alt]' : '🏃 步态：奔跑 [Alt]';
+  spawnText(player.x, player.y, STATE.walkMode ? '🚶 切换日常慢步' : '🏃 切换疾风奔跑', '#bae6fd', false, player.wy + 1.8);
+}
+
+function triggerBlockStart() {
+  ensureAudio();
+  if (player.hp <= 0) return;
+  if (!player.blocking) {
+    player.blocking = true;
+    player.parryWindow = 0.28; // Timely press triggers 完美弹反!
+    player.combatTimer = 5.5;
+    player.charging = false;
+    player.chargeTime = 0;
+    playSfx('slash');
+    spawnParticles(player.x, player.y, '#38bdf8', 5, 60, player.wy + 1.0);
+  }
+}
+
+function triggerBlockEnd() {
+  player.blocking = false;
+}
+
+function triggerChargedAttack() {
+  ensureAudio();
+  if (player.hp <= 0 || player.atkCd > 0) return;
+  triggerAttack(true);
+}
+
 function triggerInteract() {
   ensureAudio();
   if (STATE.arena !== 'village') {
@@ -379,7 +430,14 @@ function triggerInteract() {
     return;
   }
 
+  // Face the interactable target naturally
+  const [itLx, itLy] = from3D(it.mx, it.mz);
+  if (Math.hypot(itLx - player.x, itLy - player.y) > 4) {
+    player.facing = Math.atan2(itLy - player.y, itLx - player.x);
+  }
+
   if (it.kind === 'npc' && it.role === 'chief') {
+    playPlayerAction('salute_talk', 0.72);
     playSfx('chime');
     if (!STATE.village.talkedChief) {
       STATE.village.talkedChief = true;
@@ -394,14 +452,17 @@ function triggerInteract() {
       showToast('👴 村长赞许', '「干得好！北山石阶已畅通无阻，前往最北端破旧道观的仙门传送阵，开启青州历练吧！」', 'emerald');
     }
   } else if (it.kind === 'cushion') {
+    playPlayerAction('meditate', 1.65);
     playSfx('chime');
     STATE.village.meditated = true;
     player.hp = player.maxHp;
     player.mp = player.maxMp;
     STATE.qi += 18;
+    spawnParticles(player.x, player.y, '#38bdf8', 14, 75, player.wy + 0.6);
     spawnText(player.x, player.y, '打坐吐纳 +18灵气', '#38bdf8', true);
     showToast('🧘 小屋打坐吐纳', '气血与丹田灵力已完全恢复，并汲取了 +18 点天地灵气！', 'sky');
   } else if (it.kind === 'npc' && it.role === 'herbalist') {
+    playPlayerAction('salute_talk', 0.68);
     if (STATE.village.rice >= 1 || STATE.village.herb >= 1) {
       playSfx('chime');
       if (STATE.village.herb >= 1) STATE.village.herb -= 1;
@@ -416,21 +477,27 @@ function triggerInteract() {
   } else if (it.kind === 'npc' && it.role === 'smith') {
     if (!STATE.village.forgedWeapon) {
       if (STATE.village.ore >= 2) {
+        playPlayerAction('work_swing', 0.65, 'hammer');
         playSfx('crit');
         STATE.village.ore -= 2;
         STATE.village.forgedWeapon = true;
         STATE.mastery[STATE.weaponId] = Math.min(90, STATE.mastery[STATE.weaponId] + 15);
+        spawnParticles(player.x, player.y, '#fbbf24', 16, 120, player.wy + 1.0);
         showToast('🔨 铁匠铺 · 武器淬火升级！', `消耗 2 份铁矿，老铁匠将【${getWeapon().name}】淬炼至精良，熟练度 +15、伤害永久 +25%！`, 'amber');
         logEvent('🔨 老铁匠锻造武器成功：全兵器伤害 +25%！');
       } else {
+        playPlayerAction('salute_talk', 0.65);
         showToast('🔨 老铁匠', `「去东北露天矿山挖 2 块【露天铁矿】给我（当前 ${STATE.village.ore}/2），我免费帮你锻造第一把修仙精兵！」`, 'amber');
       }
     } else {
+      playPlayerAction('work_swing', 0.62, 'hammer');
       playSfx('slash');
       STATE.mastery[STATE.weaponId] = Math.min(90, STATE.mastery[STATE.weaponId] + 4);
-      showToast('🔨 铁匠磨锋', '老铁匠帮你打磨了刃口，当前兵器熟练度 +4！', 'sky');
+      spawnParticles(player.x, player.y, '#f59e0b', 10, 95, player.wy + 1.0);
+      showToast('🔨 铁匠磨锋', '老铁匠与你挥锤淬火，当前兵器熟练度 +4！', 'sky');
     }
   } else if (it.kind === 'portal') {
+    playPlayerAction('push_interact', 0.50);
     playSfx('chime');
     if (STATE.village.boarDefeated) {
       showToast('🌀 北山仙门传送阵启动！', '你踏过新手村试炼，正传送前往「🌲 青州山野」开启更广阔的修仙世界！', 'emerald');
@@ -444,16 +511,20 @@ function triggerInteract() {
     it.gathered = true;
     it.respawn = 24;
     if (it.kind === 'rice') {
+      playPlayerAction('gather', 0.56);
       STATE.village.rice++; STATE.qi += 8;
       spawnText(player.x, player.y, '🌾 采集灵谷 +1', '#fde047', true);
       logEvent(`🌾 采集了西南梯田的【发光灵谷】（背包 ${STATE.village.rice}）`);
     } else if (it.kind === 'herb') {
+      playPlayerAction('gather', 0.56);
       STATE.village.herb++; STATE.qi += 12;
       spawnText(player.x, player.y, '🌿 采集灵草 +1', '#4ade80', true);
       logEvent(`🌿 采集了迷雾森林的【灵雾草药】（背包 ${STATE.village.herb}）`);
     } else {
+      playPlayerAction('work_swing', 0.58, 'pickaxe');
       STATE.village.ore++; STATE.stone += 8;
-      spawnText(player.x, player.y, '⛏️ 开采铁矿 +1', '#4EE2EC', true);
+      spawnParticles(player.x, player.y, '#38bdf8', 12, 100, player.wy + 0.8);
+      spawnText(player.x, player.y, '⛏️ 挥镐采矿 +1', '#4EE2EC', true);
       logEvent(`⛏️ 在东北露天矿山开采【铁矿石】（背包 ${STATE.village.ore}）`);
       refreshColliders(); // Ore block vanishes when mined!
     }
@@ -468,9 +539,10 @@ function useHealPotion() {
   }
   STATE.village.potions--;
   player.hp = Math.min(player.maxHp, player.hp + 60);
+  playPlayerAction('consume_pill', 0.65);
   playSfx('chime');
   spawnParticles(player.x, player.y, '#4ade80', 14, 100, player.wy + 0.8);
-  spawnText(player.x, player.y, '💊 +60 气血', '#4ade80', true, player.wy + 2.0);
+  spawnText(player.x, player.y, '💊 服丹 +60 气血', '#4ade80', true, player.wy + 2.0);
   updateAllUI();
 }
 
@@ -498,6 +570,7 @@ function guideToVillageObjective() {
 function triggerJump() {
   ensureAudio();
   if (player.hp <= 0) return;
+  if (player.actionPose === 'meditate') { player.actionTimer = 0; player.actionPose = null; }
   if (player.jumpCount < 2) {
     const isDouble = player.jumpCount === 1;
     player.vh = isDouble ? 11.4 : 11.8;
@@ -520,13 +593,39 @@ function triggerJump() {
   }
 }
 
+function spawnQiWave(dmgBase) {
+  const elem = getDantianElem();
+  const spd = 340;
+  projectiles.push({
+    x: player.x + Math.cos(player.facing) * 24,
+    y: player.y + Math.sin(player.facing) * 24,
+    h: player.wy + 1.05,
+    vx: Math.cos(player.facing) * spd,
+    vy: Math.sin(player.facing) * spd,
+    dmg: Math.round(dmgBase * 1.1),
+    r: 28,
+    color: elem.color || '#38bdf8',
+    life: 0.95,
+    maxLife: 0.95,
+    hitIds: new Set()
+  });
+  spawnParticles(player.x, player.y, elem.color || '#38bdf8', 16, 150, player.wy + 1.05);
+  spawnText(player.x, player.y, '🌊 推掌·太极气功波!', elem.color || '#38bdf8', true, player.wy + 2.1);
+}
+
 function triggerAttack(isCharged = false) {
   ensureAudio();
   if (player.hp <= 0 || player.atkCd > 0) return;
+  player.combatTimer = 5.5;
+  player.blocking = false;
+  if (player.actionTimer > 0) { player.actionTimer = 0; player.actionPose = null; player.workTool = null; }
+
   if (player.h > 0.45 && !player.plunging) {
     player.plunging = true;
     player.vh = -21.5;
     player.attackAnim = 0.25;
+    player.attackDur = 0.25;
+    player.lastAttackPose = 'plunge';
     playSfx('slash');
     spawnText(player.x, player.y, '凌空下劈!', '#facc15', true, player.wy + 1.8);
     return;
@@ -539,21 +638,55 @@ function triggerAttack(isCharged = false) {
   const childMult = STATE.activeChar === 'child' ? 1.12 : 1.0;
   const baguaAtk = getBagua().atk / 80;
 
-  player.atkCd = isCharged ? w.cd * 1.4 : w.cd;
-  player.attackAnim = 0.24;
+  player.atkCd = isCharged ? w.cd * 1.35 : w.cd;
   player.comboStep = (player.comboStep % 3) + 1;
-  player.comboTimer = 1.1;
+  player.comboTimer = 1.15;
 
-  const range = isCharged ? w.range * 1.35 : w.range;
+  const isFist = w.id === 'fist';
+  const dmgBase = w.dmg * stageMult * forgeMult * childMult * baguaAtk * (isCharged ? 2.05 : (player.comboStep === 3 ? 1.45 : 1.0));
+
+  // Choose distinct 3-hit martial poses & charged skills
+  if (isFist && isCharged) {
+    // Unarmed charged palm push -> Qi Wave projectile (推掌发气功波!)
+    player.attackDur = 0.44;
+    player.attackAnim = 0.44;
+    player.lastAttackPose = 'cast_seal_push';
+    playSfx('thunder');
+    screenShake = Math.max(screenShake, 6);
+    spawnQiWave(dmgBase);
+    gainMastery(w.id, 1.4);
+    return;
+  } else if (isFist) {
+    player.attackDur = player.comboStep === 3 ? 0.30 : 0.22;
+    player.attackAnim = player.attackDur;
+    player.lastAttackPose = `fist_${player.comboStep}`;
+    if (player.comboStep === 3) {
+      spawnText(player.x, player.y, '🦵 旋风鞭腿!', '#38bdf8', false, player.wy + 1.9);
+    }
+  } else if (isCharged) {
+    // Heavy charged lunge cleave (蓄力前冲重斩!)
+    player.attackDur = 0.36;
+    player.attackAnim = 0.36;
+    player.lastAttackPose = 'heavy_slash';
+    player.vx = Math.cos(player.facing) * 260;
+    player.vy = Math.sin(player.facing) * 260;
+    spawnText(player.x, player.y, '⚡ 蓄力前冲斩!', '#facc15', true, player.wy + 2.0);
+  } else {
+    // 3-hit melee sequence: 横斩 -> 斜挑 -> 下劈
+    player.attackDur = player.comboStep === 3 ? 0.28 : 0.23;
+    player.attackAnim = player.attackDur;
+    player.lastAttackPose = `slash_${player.comboStep}`;
+  }
+
+  const range = isCharged ? w.range * 1.38 : w.range;
   const arc = isCharged ? Math.PI * 1.65 : w.arc;
-  const dmgBase = w.dmg * stageMult * forgeMult * childMult * baguaAtk * (isCharged ? 2.1 : (player.comboStep === 3 ? 1.45 : 1.0));
 
   slashes.push({
     x: player.x, y: player.y, h: player.wy + 0.85,
     angle: player.facing,
     range, arc,
     color: isCharged ? '#facc15' : w.color,
-    life: 0.20, maxLife: 0.20
+    life: isCharged ? 0.26 : 0.20, maxLife: isCharged ? 0.26 : 0.20
   });
   playSfx(isCharged ? 'crit' : 'slash');
 
@@ -597,19 +730,22 @@ function triggerDodge() {
   ensureAudio();
   if (player.hp <= 0 || player.dodgeCd > 0) return;
   player.dodgeCd = 0.72;
-  player.dodgeTimer = 0.22;
+  player.dodgeTimer = 0.24;
   player.invuln = 0.36;
-  const spd = STATE.activeChar === 'child' ? 460 : 390;
+  player.blocking = false;
+  if (player.actionPose === 'meditate') { player.actionTimer = 0; player.actionPose = null; }
+  const spd = STATE.activeChar === 'child' ? 460 : 395;
   player.vx = Math.cos(player.facing) * spd;
   player.vy = Math.sin(player.facing) * spd;
-  spawnParticles(player.x, player.y, '#38bdf8', 10, 95, player.wy + 0.6);
+  afterimages.push({ x: player.x, y: player.y, wy: player.wy, facing: player.facing, pose: 'dodge', life: 0.30, maxLife: 0.30 });
+  spawnParticles(player.x, player.y, '#38bdf8', 12, 105, player.wy + 0.6);
 
   const perfect = enemies.some(e => e.windup > 0 && Math.hypot(e.x - player.x, e.y - player.y) < 115);
   if (perfect) {
     slowMoTimer = 1.1;
     player.mp = Math.min(player.maxMp, player.mp + 18);
     playSfx('dodge');
-    spawnText(player.x, player.y, '灵瞬·时间凝滞!', '#38bdf8', true, player.wy + 2.2);
+    spawnText(player.x, player.y, '灵瞬·残影凝滞!', '#38bdf8', true, player.wy + 2.2);
     logEvent('⚡ 触发【灵瞬】完美闪避！时间缓流 +18 灵力');
   } else {
     playSfx('slash');
@@ -621,6 +757,8 @@ function triggerTiangang() {
   if (player.hp <= 0) return;
   if (player.mp < 24) { showToast('灵力不足', '天罡绝学需消耗 24 点丹田灵力。', 'rose'); return; }
   player.mp -= 24;
+  player.combatTimer = 5.5;
+  playPlayerAction('cast_sword_art', 0.48);
   const elem = getDantianElem();
   const solar = getSolar();
   const bonus = solar.bonusElem === elem.id ? solar.mult : 1.0;
@@ -651,6 +789,8 @@ function triggerDisha() {
   if (!sp) return;
   if (player.mp < sp.mp) { showToast('灵力不足', `${sp.name} 需 ${sp.mp} 点灵力。`, 'rose'); return; }
   player.mp -= sp.mp;
+  player.combatTimer = 5.5;
+  playPlayerAction('cast_seal_push', 0.48);
   const tx = player.x + Math.cos(player.facing) * 92;
   const ty = player.y + Math.sin(player.facing) * 92;
 
@@ -855,6 +995,12 @@ function updateArena(rawDt) {
     player.invuln = Math.max(0, player.invuln - rawDt);
     player.attackAnim = Math.max(0, player.attackAnim - rawDt);
     player.jumpSpin = Math.max(0, player.jumpSpin - rawDt);
+    player.combatTimer = Math.max(0, player.combatTimer - rawDt);
+    player.parryWindow = Math.max(0, player.parryWindow - rawDt);
+    if (player.actionTimer > 0) {
+      player.actionTimer = Math.max(0, player.actionTimer - rawDt);
+      if (player.actionTimer <= 0) { player.actionPose = null; player.workTool = null; }
+    }
     player.mp = Math.min(player.maxMp, player.mp + rawDt * (getBagua().spi / 14));
     if (player.comboTimer > 0) { player.comboTimer -= rawDt; if (player.comboTimer <= 0) player.comboStep = 0; }
     if (player.hitComboTimer > 0) { player.hitComboTimer -= rawDt; if (player.hitComboTimer <= 0) player.hitCombo = 0; }
@@ -872,6 +1018,7 @@ function updateArena(rawDt) {
       const ry = ix * sy + iy * cy;
       ix = rx; iy = ry;
       player.moveTarget = null;
+      if (player.actionPose === 'meditate') { player.actionTimer = 0; player.actionPose = null; }
     } else if (player.moveTarget) {
       const dx = player.moveTarget.x - player.x, dy = player.moveTarget.y - player.y;
       const d = Math.hypot(dx, dy);
@@ -879,9 +1026,23 @@ function updateArena(rawDt) {
       else player.moveTarget = null;
     }
 
-    const baseSpd = (STATE.arena === 'village' ? 195 : 172) * (STATE.activeChar === 'child' ? 1.18 : 1.0) * (getBagua().spd / 80);
+    // Sprint (hold Shift while moving, drains MP), Walk (STATE.walkMode), or Guard slow-step
+    const movingInput = !!(ix || iy);
+    player.sprinting = !!(keys['shift'] && movingInput && player.dodgeTimer <= 0 && !player.blocking && player.mp > 2.5);
+    if (player.sprinting) {
+      player.mp = Math.max(0, player.mp - rawDt * 7.5);
+      if (Math.random() < 0.35) spawnParticles(player.x, player.y, '#7dd3fc', 1, 55, player.wy + 0.3);
+    }
+
+    let spdMult = 1.0;
+    if (player.blocking) spdMult = 0.38;
+    else if (player.charging) spdMult = 0.42;
+    else if (player.sprinting) spdMult = 1.46;
+    else if (STATE.walkMode) spdMult = 0.52;
+
+    const baseSpd = (STATE.arena === 'village' ? 195 : 172) * (STATE.activeChar === 'child' ? 1.18 : 1.0) * (getBagua().spd / 80) * spdMult;
     if (player.dodgeTimer <= 0) {
-      if (ix || iy) {
+      if (movingInput) {
         const len = Math.hypot(ix, iy) || 1;
         player.vx = (ix / len) * baseSpd;
         player.vy = (iy / len) * baseSpd;
@@ -890,6 +1051,18 @@ function updateArena(rawDt) {
         player.vx *= 0.72;
         player.vy *= 0.72;
       }
+    }
+
+    // Spawn translucent 3D afterimage ghosts during flash-step dodge or wind-sprint
+    afterimageTick -= rawDt;
+    if ((player.dodgeTimer > 0 && afterimageTick <= 0) || (player.sprinting && afterimageTick <= -0.09)) {
+      afterimageTick = 0.055;
+      afterimages.push({
+        x: player.x, y: player.y, wy: player.wy, facing: player.facing,
+        pose: player.dodgeTimer > 0 ? 'dodge' : 'sprint',
+        life: player.dodgeTimer > 0 ? 0.28 : 0.18,
+        maxLife: player.dodgeTimer > 0 ? 0.28 : 0.18
+      });
     }
 
     // 1) Candidate horizontal displacement -> world meters
@@ -942,7 +1115,8 @@ function updateArena(rawDt) {
     player.supportY = supportY;
     player.landSquash = Math.max(0, player.landSquash - rawDt * 4.2);
 
-    // 5) Vertical height, ledge drop-off, gravity & tiered landing impact (高度与下落距离表达!)
+    // 5) Vertical height, ledge drop-off, Qinggong gliding & tiered landing impact (高度与下落距离表达!)
+    player.gliding = false;
     if (player.wy > supportY + 0.02 || player.vh !== 0) {
       if (!player.wasInAir) {
         player.wasInAir = true;
@@ -950,8 +1124,16 @@ function updateArena(rawDt) {
       }
       if (player.wy > player.fallStartY) player.fallStartY = player.wy;
 
+      // Qinggong Air Glide (轻功滑翔): hold Space while descending in mid-air
+      if (keys[' '] && (player.wy - supportY) > 0.45 && player.vh < 0 && !player.plunging) {
+        player.gliding = true;
+        player.vh = Math.max(player.vh - GRAVITY * 0.25 * rawDt, -3.1);
+        player.fallStartY = Math.min(player.fallStartY, player.wy + 1.2); // Gentle cushioned descent
+        if (Math.random() < 0.45) spawnParticles(player.x, player.y, '#bae6fd', 1, 50, player.wy + 0.05);
+      } else {
+        player.vh -= GRAVITY * rawDt;
+      }
       player.wy += player.vh * rawDt;
-      player.vh -= GRAVITY * rawDt;
 
       // Ceiling collision (Paifang lintel / Pavilion roof / Balcony underside)
       const ceil = resolveCeilingCollision3D(pwx, pwz, player.wy, player.vh, pRadius, pHeight, activeColliders);
@@ -967,6 +1149,7 @@ function updateArena(rawDt) {
         player.jumpCount = 0;
         player.jumpSpin = 0;
         player.plunging = false;
+        player.gliding = false;
         player.wasInAir = false;
         player.fallStartY = supportY;
 
@@ -1045,8 +1228,34 @@ function updateArena(rawDt) {
 
     if (player.charging) {
       player.chargeTime += rawDt;
-      if (player.chargeTime > 1.2) { player.charging = false; triggerAttack(true); }
+      if (Math.random() < 0.32) spawnParticles(player.x, player.y, '#facc15', 1, 45, player.wy + 1.0);
+      if (player.chargeTime > 1.05) { player.charging = false; player.chargeTime = 0; triggerAttack(true); }
     }
+  }
+
+  // Update 3D Dodge/Sprint Afterimages
+  for (let i = afterimages.length - 1; i >= 0; i--) {
+    afterimages[i].life -= rawDt;
+    if (afterimages[i].life <= 0) afterimages.splice(i, 1);
+  }
+
+  // Update Qi Wave Projectiles (太极气功波)
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const pr = projectiles[i];
+    pr.x += pr.vx * dt;
+    pr.y += pr.vy * dt;
+    pr.life -= dt;
+    if (Math.random() < 0.55) spawnParticles(pr.x, pr.y, pr.color, 1, 40, pr.h);
+    for (const e of [...enemies]) {
+      if (pr.hitIds.has(e.id)) continue;
+      if (Math.hypot(e.x - pr.x, e.y - pr.y) <= pr.r + e.r) {
+        pr.hitIds.add(e.id);
+        const ang = Math.atan2(pr.vy, pr.vx);
+        damageEnemy(e, pr.dmg, true, Math.cos(ang) * 210, Math.sin(ang) * 210);
+        spawnParticles(e.x, e.y, pr.color, 10, 120, (e.wy || 0) + 1.0);
+      }
+    }
+    if (pr.life <= 0) projectiles.splice(i, 1);
   }
 
   // Hazards
@@ -1062,6 +1271,7 @@ function updateArena(rawDt) {
     for (const ch of chests) {
       if (!ch.opened && Math.hypot(ch.x - player.x, ch.y - player.y) < 50) {
         ch.opened = true;
+        playPlayerAction('push_interact', 0.50);
         playSfx('chime');
         if (ch.secret) {
           tombLootBag.push({ name: '逆天改命·破限残痕', type: 'break' });
@@ -1130,13 +1340,37 @@ function updateArena(rawDt) {
           screenShake = 6;
           if (homeCoreHp <= 0) handlePlayerDeath();
         } else if (dist < e.r + 36 && player.invuln <= 0 && player.hp > 0 && (player.wy - (e.wy || 0)) < e.colHeight + 0.35) {
-          const dmg = Math.max(3, Math.round(e.atk * (82 / getBagua().def)));
-          player.hp = Math.max(0, player.hp - dmg);
-          flashRed = 0.7;
-          screenShake = 6;
-          playSfx('hit');
-          spawnText(player.x, player.y, `-${dmg}`, '#f87171', true, player.wy + 1.8);
-          if (player.hp <= 0) handlePlayerDeath();
+          const rawDmg = Math.max(3, Math.round(e.atk * (82 / getBagua().def)));
+          if (player.parryWindow > 0) {
+            // Perfect Parry (完美弹反)!
+            player.parryWindow = 0;
+            slowMoTimer = 0.75;
+            screenShake = 7;
+            player.mp = Math.min(player.maxMp, player.mp + 16);
+            playSfx('crit');
+            slashes.push({ x: player.x, y: player.y, h: player.wy + 1.0, angle: 0, range: 64, arc: Math.PI * 2, color: '#facc15', life: 0.24, maxLife: 0.24 });
+            spawnParticles(player.x, player.y, '#facc15', 18, 165, player.wy + 1.05);
+            spawnText(player.x, player.y, '🛡️ 完美弹反!', '#facc15', true, player.wy + 2.2);
+            const kbAng = Math.atan2(e.y - player.y, e.x - player.x);
+            damageEnemy(e, Math.round(24 + STATE.realm * 10), true, Math.cos(kbAng) * 240, Math.sin(kbAng) * 240);
+            logEvent('🛡️ 触发【完美弹反】！无伤震退妖兽并回复 +16 灵力！');
+          } else if (player.blocking) {
+            // Guard Block (横刀护胸格挡 -70% 伤害)!
+            const blkDmg = Math.max(1, Math.round(rawDmg * 0.30));
+            player.hp = Math.max(0, player.hp - blkDmg);
+            screenShake = 3.5;
+            playSfx('slash');
+            spawnParticles(player.x, player.y, '#bae6fd', 12, 110, player.wy + 1.0);
+            spawnText(player.x, player.y, `🛡️ 格挡 -${blkDmg}`, '#7dd3fc', false, player.wy + 1.9);
+            if (player.hp <= 0) handlePlayerDeath();
+          } else {
+            player.hp = Math.max(0, player.hp - rawDmg);
+            flashRed = 0.7;
+            screenShake = 6;
+            playSfx('hit');
+            spawnText(player.x, player.y, `-${rawDmg}`, '#f87171', true, player.wy + 1.8);
+            if (player.hp <= 0) handlePlayerDeath();
+          }
         }
         e.atkCd = e.isBoss ? 1.35 : 1.55;
       }
@@ -1577,19 +1811,70 @@ function renderArena3D() {
     }
   }
 
+  // 3D Dodge/Sprint Translucent Afterimages (灵瞬残影)
+  for (const g of afterimages) {
+    const [gx, , gz] = to3D(g.x, g.y, 0);
+    batch.push();
+    batch.translate(gx, g.wy, gz);
+    batch.rotateY(Math.PI / 2 - g.facing);
+    buildHumanoid3D(batch, {
+      roleDef: getActiveRoleDef(),
+      isChild: STATE.activeChar === 'child',
+      robeColor: STATE.activeChar === 'child' ? DATA.roles.child.defaultRobeColor : STATE.heroRobe,
+      weaponId: STATE.weaponId,
+      ghostTint: '#38bdf8',
+      hasDantianOrbs: false,
+      time: arenaTime,
+      pose: g.pose,
+      posePhase: 0.5,
+      airHeight: 0
+    });
+    batch.pop();
+  }
+
+  // 3D Qi Wave Projectiles (太极气功波)
+  for (const pr of projectiles) {
+    const [prx, , prz] = to3D(pr.x, pr.y, 0);
+    const pulse = 1 + Math.sin(arenaTime * 28) * 0.14;
+    batch.sphere(0.42 * pulse, 0.34 * pulse, 0.42 * pulse, pr.color, prx, pr.h, prz, 0.96, 10, 7);
+    batch.cylinder(0.68 * pulse, 0.68 * pulse, 0.08, '#ffffff', prx, pr.h, prz, 0.85, 14);
+  }
+
   // 3D Articulated Player (rendered at true 3D height player.wy!)
   const [px, , pz] = to3D(player.x, player.y, 0);
   const speed = Math.hypot(player.vx, player.vy);
-  let pose = 'idle', posePhase = 0;
-  if (player.plunging) pose = 'plunge';
-  else if (player.jumpSpin > 0) { pose = 'double_jump'; posePhase = 1 - player.jumpSpin / 0.36; }
-  else if (player.h > 0.35 && player.vh < -1.5) pose = 'fall';
-  else if (player.h > 0.12) pose = 'jump';
-  else if (player.landSquash > 0.08 && speed < 35) { pose = 'land'; posePhase = player.landSquash; }
-  else if (player.dodgeTimer > 0) pose = 'dodge';
-  else if (player.attackAnim > 0) { pose = 'slash'; posePhase = 1 - player.attackAnim / 0.24; }
-  else if (player.charging) pose = 'charge';
-  else if (speed > 20) pose = 'run';
+  const outOfCombat = player.combatTimer <= 0 && STATE.arena === 'village';
+  let pose = outOfCombat ? 'idle' : 'idle_combat', posePhase = 0;
+  if (player.plunging) {
+    pose = 'plunge';
+  } else if (player.jumpSpin > 0) {
+    pose = 'double_jump'; posePhase = 1 - player.jumpSpin / 0.36;
+  } else if (player.gliding) {
+    pose = 'glide';
+  } else if (player.h > 0.35 && player.vh < -1.5) {
+    pose = 'fall';
+  } else if (player.h > 0.12) {
+    pose = 'jump';
+  } else if (player.dodgeTimer > 0) {
+    pose = 'dodge';
+  } else if (player.blocking) {
+    pose = 'block';
+  } else if (player.attackAnim > 0) {
+    pose = player.lastAttackPose || 'slash_1';
+    posePhase = Math.max(0, Math.min(1, 1 - player.attackAnim / (player.attackDur || 0.24)));
+  } else if (player.actionTimer > 0 && player.actionPose) {
+    pose = player.actionPose;
+    posePhase = Math.max(0, Math.min(1, 1 - player.actionTimer / (player.actionDur || 0.5)));
+  } else if (player.charging) {
+    pose = 'charge';
+    posePhase = Math.min(1, player.chargeTime / 1.0);
+  } else if (player.landSquash > 0.08 && speed < 35) {
+    pose = 'land'; posePhase = player.landSquash;
+  } else if (speed > 20) {
+    if (player.sprinting) pose = 'sprint';
+    else if (STATE.walkMode) pose = 'walk';
+    else pose = 'run';
+  }
 
   batch.push();
   batch.translate(px, player.wy, pz);
@@ -1599,6 +1884,8 @@ function renderArena3D() {
     isChild: STATE.activeChar === 'child',
     robeColor: STATE.activeChar === 'child' ? DATA.roles.child.defaultRobeColor : STATE.heroRobe,
     weaponId: STATE.weaponId,
+    workTool: player.actionTimer > 0 ? player.workTool : null,
+    weaponSheathed: outOfCombat,
     dantianColor: getDantianElem().color,
     hasDantianOrbs: STATE.realm >= 1,
     scorched: scorchTimer > 0,
@@ -1801,12 +2088,36 @@ const STUDIO_MODELS = [
   { id: 'tomb_boss', name: '古修尸王Boss' }
 ];
 const STUDIO_ANIMS = [
-  { id: 'idle',  name: '立正待机' },
-  { id: 'run',   name: '疾风奔袭' },
-  { id: 'slash', name: '三段斩击' },
-  { id: 'jump',  name: '腾空轻功' },
-  { id: 'charge',name: '蓄力引气' },
-  { id: 'dodge', name: '灵瞬闪避' }
+  // 一、基础移动与身法
+  { id: 'idle',           name: '立正待机(收鞘)' },
+  { id: 'idle_combat',    name: '持械战斗待机' },
+  { id: 'walk',           name: '日常慢步' },
+  { id: 'run',            name: '疾风奔跑' },
+  { id: 'sprint',         name: '御风冲刺' },
+  { id: 'glide',          name: '轻功滑翔' },
+  { id: 'dodge',          name: '瞬步残影' },
+  { id: 'draw',           name: '拔刀出鞘' },
+  // 二、生活与场景交互
+  { id: 'gather',         name: '蹲地采集' },
+  { id: 'work_pickaxe',   name: '挥镐采矿' },
+  { id: 'work_hammer',    name: '挥锤锻造' },
+  { id: 'work_axe',       name: '挥斧伐木' },
+  { id: 'push_interact',  name: '推门/启阵' },
+  { id: 'consume_pill',   name: '仰头服丹' },
+  { id: 'salute_talk',    name: '抱拳对话' },
+  { id: 'meditate',       name: '盘膝打坐' },
+  // 三、战斗与武器动作
+  { id: 'fist_1',         name: '徒手·左直拳' },
+  { id: 'fist_2',         name: '徒手·右勾拳' },
+  { id: 'fist_3',         name: '徒手·旋风腿' },
+  { id: 'slash_1',        name: '兵器·横斩' },
+  { id: 'slash_2',        name: '兵器·斜挑' },
+  { id: 'slash_3',        name: '兵器·重下劈' },
+  { id: 'charge',         name: '拉弓蓄力' },
+  { id: 'heavy_slash',    name: '蓄力前冲斩' },
+  { id: 'block',          name: '横刀格挡' },
+  { id: 'cast_sword_art', name: '单手御剑指' },
+  { id: 'cast_seal_push', name: '双手结印推掌' }
 ];
 
 function buildStudioGeometry(batch, t) {
@@ -1815,26 +2126,38 @@ function buildStudioGeometry(batch, t) {
   batch.cylinder(1.34, 1.36, 0.05, '#1e3a5f', 0, 0.025, 0, 0.12, 20);
   if (STUDIO.model === 'hero' || STUDIO.model === 'child') {
     const isChild = STUDIO.model === 'child';
-    const airH = STUDIO.anim === 'jump' ? Math.abs(Math.sin(t * 3.8)) * 0.95 + 0.15 : 0;
+    let pose = STUDIO.anim;
+    let workTool = null;
+    if (pose === 'work_pickaxe') { pose = 'work_swing'; workTool = 'pickaxe'; }
+    else if (pose === 'work_hammer') { pose = 'work_swing'; workTool = 'hammer'; }
+    else if (pose === 'work_axe') { pose = 'work_swing'; workTool = 'axe'; }
+
+    const airH = pose === 'jump'
+      ? Math.abs(Math.sin(t * 3.8)) * 0.95 + 0.15
+      : (pose === 'glide' ? 0.65 + Math.sin(t * 3.2) * 0.16 : 0);
+    const sheathed = pose === 'idle' || pose === 'walk' || pose === 'salute_talk' || pose === 'gather' || pose === 'meditate';
+
     batch.push();
     batch.translate(0, airH, 0);
     buildHumanoid3D(batch, {
       roleDef: isChild ? DATA.roles.child : DATA.roles.hero,
       isChild,
       robeColor: isChild ? DATA.roles.child.defaultRobeColor : STATE.heroRobe,
-      weaponId: STATE.weaponId,
+      weaponId: pose.startsWith('fist_') ? 'fist' : STATE.weaponId,
+      workTool,
+      weaponSheathed: sheathed,
       dantianColor: getDantianElem().color,
       hasDantianOrbs: true,
       time: t,
-      pose: STUDIO.anim,
-      posePhase: (t * 1.4) % 1,
+      pose,
+      posePhase: (t * 1.25) % 1,
       airHeight: airH
     });
     batch.pop();
   } else if (STUDIO.model === 'chief') {
     buildNpc3D(batch, 'chief', DATA.roles.npcs, t);
   } else {
-    buildMonster3D(batch, STUDIO.model, t, 0, STUDIO.anim === 'slash' ? 1 : 0, false);
+    buildMonster3D(batch, STUDIO.model, t, 0, STUDIO.anim.startsWith('slash') ? 1 : 0, false);
   }
 }
 
@@ -2557,7 +2880,13 @@ function updateAllUI() {
   drawAvatarIcon();
 }
 
-function selectWeapon(id) { STATE.weaponId = id; playSfx('slash'); updateAllUI(); }
+function selectWeapon(id) {
+  STATE.weaponId = id;
+  player.combatTimer = 5.5;
+  playPlayerAction('draw', 0.36);
+  playSfx('slash');
+  updateAllUI();
+}
 function selectDisha(id) { STATE.dishaId = id; playSfx('chime'); updateAllUI(); }
 
 // ==================== INPUT BINDINGS ====================
@@ -2566,17 +2895,37 @@ function setupInputs() {
     const k = e.key.toLowerCase();
     keys[k] = true;
     if (STATE.tab !== 'combat') return;
-    if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
-    if (k === 'j') triggerAttack();
-    else if (k === ' ') triggerJump();
+    if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'alt'].includes(k)) e.preventDefault();
+    if (e.repeat) return;
+    if (k === 'j') {
+      if (player.h > 0.45) {
+        triggerAttack(false); // Instant mid-air plunge attack
+      } else {
+        player.charging = true;
+        player.chargeTime = 0;
+        player.combatTimer = 5.5;
+      }
+    } else if (k === ' ') triggerJump();
     else if (k === 'f') triggerInteract();
     else if (k === 'shift') triggerDodge();
+    else if (k === 'r') triggerBlockStart();
+    else if (k === 'alt') toggleWalkMode();
     else if (k === 'k') triggerTiangang();
     else if (k === 'l') triggerDisha();
     else if (k === 'h') useHealPotion();
     else if (k === 'c') toggleColliders();
   });
-  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+  window.addEventListener('keyup', e => {
+    const k = e.key.toLowerCase();
+    keys[k] = false;
+    if (k === 'r') triggerBlockEnd();
+    if (k === 'j' && player.charging) {
+      const charged = player.chargeTime >= 0.32;
+      player.charging = false;
+      player.chargeTime = 0;
+      triggerAttack(charged);
+    }
+  });
 
   fxCanvas.addEventListener('contextmenu', e => { e.preventDefault(); triggerDodge(); });
   fxCanvas.addEventListener('pointerdown', e => {
@@ -2660,7 +3009,8 @@ function loop(ts) {
 Object.assign(window, {
   STATE, STUDIO,
   enterArena, switchTab, cycleCameraMode, toggleColliders,
-  triggerAttack, triggerJump, triggerInteract, triggerDodge, triggerTiangang, triggerDisha,
+  triggerAttack, triggerChargedAttack, triggerBlockStart, triggerBlockEnd, toggleWalkMode, playPlayerAction,
+  triggerJump, triggerInteract, triggerDodge, triggerTiangang, triggerDisha,
   useHealPotion, guideToVillageObjective,
   selectBuild, startHomeWave, extractTomb,
   selectWeapon, selectDisha,

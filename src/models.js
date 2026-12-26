@@ -114,6 +114,16 @@ function buildHumanoid3D(batch, opts) {
   } else if (pose === 'double_jump') {
     bob = 0.10; torsoLean = 0.24; torsoTwist = posePhase * Math.PI * 2;
     legL = -1.05; kneeL = 1.1; legR = -0.55; kneeR = 0.75; armL = -0.95; armR = -0.88; armRSpread = 0.48; weaponPitch = 1.1; ribbonSwing = 1.45;
+  } else if (pose === 'fall') {
+    // High-altitude descent pose: arms raised for balance, knees braced, robes/ribbons billowing up!
+    bob = 0.02; torsoLean = 0.12; legL = -0.35; kneeL = 0.55; legR = 0.25; kneeR = 0.45;
+    armL = -2.15; elbowL = -0.35; armR = -1.95; elbowR = -0.35; armRSpread = 0.65; weaponPitch = 0.55; ribbonSwing = 1.75;
+  } else if (pose === 'land') {
+    // Landing impact crouch absorption (scales with posePhase = remaining squash 0..1)
+    const sq = Math.min(1, posePhase);
+    bob = -0.24 * sq; torsoLean = 0.38 * sq;
+    legL = -0.75 * sq; kneeL = 1.35 * sq; legR = 0.35 * sq; kneeR = 1.05 * sq;
+    armL = 0.45 * sq; armR = -0.35; armRSpread = 0.42 * sq; ribbonSwing = 0.35;
   } else if (pose === 'plunge') {
     bob = 0; torsoLean = 0.36; legL = -0.42; kneeL = 0.55; legR = 0.48; kneeR = 0.30;
     armL = -1.95; armR = -2.45; armRSpread = 0.16; weaponPitch = 0.28; ribbonSwing = 1.5;
@@ -122,9 +132,15 @@ function buildHumanoid3D(batch, opts) {
   batch.push();
   batch.scale(sc, sc, sc);
 
-  // Soft circular ground contact shadow
-  const shScale = Math.max(0.40, 1 - airHeight * 0.14);
-  batch.cylinder(0.42 * shScale, 0.42 * shScale, 0.018, '#0b1120', 0, 0.012 - airHeight / sc, 0, 0, 10);
+  // Dynamic ground contact shadow directly on the surface below (clearly communicates drop height!)
+  const shScale = Math.max(0.28, 1 / (1 + airHeight * 0.24));
+  const shadowY = 0.018 - airHeight / sc;
+  batch.cylinder(0.46 * shScale, 0.46 * shScale, 0.018, '#0b1120', 0, shadowY, 0, 0, 12);
+  if (airHeight > 0.65) {
+    // Subtle outer landing-zone ring on the ground directly below when high in the air
+    const ringR = 0.55 + Math.min(0.85, airHeight * 0.10);
+    batch.cylinder(ringR, ringR, 0.012, '#38bdf8', 0, shadowY + 0.008, 0, 0.45, 14);
+  }
 
   // Pelvis pivot at natural human hip height (0.86m)
   batch.translate(0, 0.86 + bob, 0);
@@ -649,13 +665,13 @@ function drawPlant3D(batch, placement, plantDefs, arenaMode, timeSec) {
     batch.cylinder(0.01, 0.56, 1.15, '#357850', 0, 5.48, 0, 0, 7);
     batch.pop();
   } else if (placement.type === 'rice_patch') {
-    batch.box(def.w, 0.16, def.d, def.waterColor, x, -0.74, z, 0.12);
-    batch.box(def.w + 0.4, 0.24, 0.45, def.ridgeColor, x, -0.68, z - def.d * 0.52);
-    batch.box(def.w + 0.4, 0.24, 0.45, def.ridgeColor, x, -0.68, z + def.d * 0.52);
+    batch.box(def.w, 0.08, def.d, def.waterColor, x, y + 0.02, z, 0.14);
+    batch.box(def.w + 0.4, 0.16, 0.42, def.ridgeColor, x, y + 0.06, z - def.d * 0.52);
+    batch.box(def.w + 0.4, 0.16, 0.42, def.ridgeColor, x, y + 0.06, z + def.d * 0.52);
     const sway = Math.sin(timeSec * def.swaySpeed + x) * 0.14;
     for (let dx = -2.8; dx <= 2.8; dx += 1.9) {
-      batch.cylinder(0.16, 0.08, 0.88, def.stalkColors[0], x + dx + sway, -0.32, z - 1.2, 0, 5);
-      batch.cylinder(0.16, 0.08, 0.92, def.stalkColors[1], x + dx - sway, -0.30, z + 1.2, 0, 5);
+      batch.cylinder(0.16, 0.08, 0.88, def.stalkColors[0], x + dx + sway, y + 0.44, z - 1.2, 0, 5);
+      batch.cylinder(0.16, 0.08, 0.92, def.stalkColors[1], x + dx - sway, y + 0.46, z + 1.2, 0, 5);
     }
   }
 }
@@ -747,11 +763,33 @@ function drawBuilding3D(batch, placement, buildingDefs, arenaMode, timeSec) {
     batch.cylinder(0.08, 0.09, 1.45, '#6b3410', x - 1.8, y + 0.72, z - 2.2, 0, 6);
     batch.box(2.0, 0.14, 0.16, '#78350f', x - 2.7, y + 1.15, z - 2.2);
   } else if (placement.type === 'wooden_bridge') {
-    batch.box(8.6, 0.26, 4.4, def.deckColor, x, 0.36, z);
-    for (const rz of [-2.1, 2.1]) {
-      batch.box(8.8, 0.14, 0.18, def.railColor, x, 1.02, z + rz);
-      for (let bx = -4.0; bx <= 4.0; bx += 2.0) {
-        batch.cylinder(0.09, 0.10, 0.78, def.railColor, x + bx, 0.68, z + rz, 0, 7);
+    // Exact deck top at y = 0.34m matching VILLAGE_GEOM.bridges.deckY
+    batch.box(6.6, 0.24, 4.4, def.deckColor, x, 0.22, z);
+    // Visible wooden cross-planks so bridge reads crisply over the flowing blue river
+    for (let px = -3.0; px <= 3.0; px += 0.75) {
+      batch.box(0.10, 0.02, 4.3, '#5c3114', x + px, 0.345, z);
+    }
+    // Sloped East & West approach ramps connecting bank (0.00m) smoothly up to deck (0.34m)
+    for (const dir of [-1, 1]) {
+      batch.push();
+      batch.translate(x + dir * 4.05, 0.14, z);
+      batch.rotateZ(dir * -0.195);
+      batch.box(1.85, 0.18, 4.35, '#854d0e', 0, 0, 0);
+      batch.pop();
+    }
+    // Sturdy round timber piers planted into the riverbed (-0.85m .. +0.20m)
+    for (const px of [-2.4, 2.4]) {
+      for (const pz of [-1.75, 1.75]) {
+        batch.cylinder(0.18, 0.22, 1.15, '#451a03', x + px, -0.32, z + pz, 0, 8);
+      }
+    }
+    // Side handrails & balusters standing cleanly on top of deck (0.34m -> 1.18m)
+    for (const rz of [-2.12, 2.12]) {
+      batch.box(7.2, 0.12, 0.16, def.railColor, x, 1.12, z + rz);
+      batch.box(7.2, 0.08, 0.12, '#6b3410', x, 0.72, z + rz);
+      for (let bx = -3.4; bx <= 3.4; bx += 1.7) {
+        batch.cylinder(0.085, 0.095, 0.86, def.railColor, x + bx, 0.74, z + rz, 0, 7);
+        batch.sphere(0.11, 0.11, 0.11, '#b45309', x + bx, 1.20, z + rz, 0, 6, 4);
       }
     }
   } else if (placement.type === 'low_fence') {

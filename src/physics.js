@@ -1,42 +1,113 @@
+// 3D Collision, Exact 1:1 Terrain Heightfield, Stairs/Bridges/Terraces & Anti-Clipping Engine
 (function () {
-// 3D Collision, Elevation (高矮机制), Step-Up, Walkable Roofs & Anti-Clipping Engine
-
 const STEP_HEIGHT = 0.65; // Auto step-up height (stairs, curbs, low platforms)
 
-// 120m x 120m Starter Village 6-Zone Elevation Heightfield
-function getVillageGroundY(wx, wz) {
-  const onSouthBridge = wx >= -21 && wx <= -13 && Math.abs(wz - 22) <= 3.4;
-  const onNorthBridge = wx >= -21 && wx <= -13 && Math.abs(wz + 8) <= 3.4;
-  if (onSouthBridge || onNorthBridge) {
-    const t = Math.max(0, 1 - Math.abs(wx + 17) / 4.2);
-    return 0.05 + t * 0.42;
+// Shared exact village stair & terrace constants (used identically by physics AND 3D renderer!)
+const VILLAGE_GEOM = {
+  riverMinX: -20.0,
+  riverMaxX: -14.0,
+  riverMinZ: -46.0,
+  riverMaxZ:  46.0,
+  riverBedY: -0.85,
+  riverWaterY: -0.28,
+  bridges: [
+    { x: -17.0, z: 22.0, halfLen: 4.3, halfW: 2.2, deckY: 0.34 },
+    { x: -17.0, z: -8.0, halfLen: 4.3, halfW: 2.2, deckY: 0.34 }
+  ],
+  // 1-floor Village Watchtower / Viewing Balcony right beside South Bridge & Plaza (easy to walk up & jump off!)
+  balcony: {
+    // Raised 1st-floor deck (+2.60m) overlooking the flowing river & South Bridge
+    deckMinX: -12.2, deckMaxX: -7.2, deckMinZ: 15.6, deckMaxZ: 19.6, deckY: 2.60,
+    // 8-step wooden staircase on east side climbing from central road x=-3.2 (0.0m) -> x=-7.2 (+2.60m)
+    stairMinX: -7.2, stairMaxX: -3.2, stairMinZ: 16.4, stairMaxZ: 18.8, steps: 8
+  },
+  // Grand North Mountain Stone Staircase (16 steps, 0.55m each => +8.80m summit)
+  northStairs: {
+    minX: -5.4, maxX: 5.4,
+    startZ: -10.0, stepDepth: 1.8, stepH: 0.55, steps: 16,
+    summitMinX: -14.0, summitMaxX: 14.0, summitMinZ: -52.0, summitMaxZ: -38.8, summitY: 8.80
   }
-  if (wx >= -20 && wx <= -14 && wz >= -44 && wz <= 46) return -0.95;
+};
 
-  let y = 0;
-  if (wx < -20 && wz > 2) {
-    const blend = Math.min(1, (-20 - wx) / 4) * Math.min(1, (wz - 2) / 5);
-    y = -0.8 * blend;
+// Exact 1:1 Starter Village Heightfield (matches rendered terrain meshes to 0.00m — ZERO sinking!)
+function getVillageGroundY(wx, wz) {
+  // 1. Bridges over West River (smooth ramps at ends + flat deck top at deckY = 0.34m)
+  for (const br of VILLAGE_GEOM.bridges) {
+    if (Math.abs(wz - br.z) <= br.halfW) {
+      const dx = Math.abs(wx - br.x);
+      if (dx <= br.halfLen - 1.1) return br.deckY;
+      if (dx <= br.halfLen + 0.6) {
+        const t = 1 - (dx - (br.halfLen - 1.1)) / 1.7;
+        return Math.max(0, t * br.deckY);
+      }
+    }
   }
-  if (wx < -20 && wz <= 2) {
-    const t = Math.min(1, (2 - wz) / 36);
-    y = t * 2.6;
-    const bossDist = Math.hypot(wx + 40, wz + 38);
-    if (bossDist < 12) y -= (1 - bossDist / 12) * 1.1;
+
+  // 2. Open Carved West River Channel (y = -0.85m riverbed, clearly below 0.0m banks)
+  if (wx > VILLAGE_GEOM.riverMinX && wx < VILLAGE_GEOM.riverMaxX &&
+      wz >= VILLAGE_GEOM.riverMinZ && wz <= VILLAGE_GEOM.riverMaxZ) {
+    return VILLAGE_GEOM.riverBedY;
   }
-  if (wx > 16 && wz > 4) {
-    y = Math.min(0.45, ((wx - 16) / 10) * 0.45);
+
+  // 3. North Mountain Stone Stairs (EXACT discrete steps inside |wx| <= 5.4) & Summit Platform
+  const ns = VILLAGE_GEOM.northStairs;
+  if (wx >= ns.summitMinX && wx <= ns.summitMaxX && wz >= ns.summitMinZ && wz <= ns.summitMaxZ) {
+    return ns.summitY;
   }
-  if (wx > 16 && wz <= 4) {
-    const tz = Math.min(1, (4 - wz) / 34);
-    const tx = Math.min(1, (wx - 16) / 22);
-    y = 0.45 + tz * 3.8 + tx * 1.2;
+  if (wx >= ns.minX && wx <= ns.maxX && wz < ns.startZ && wz > ns.summitMaxZ) {
+    const idx = Math.floor((ns.startZ - wz) / ns.stepDepth);
+    const clamped = Math.max(0, Math.min(ns.steps - 1, idx));
+    return (clamped + 1) * ns.stepH;
   }
-  if (wx >= -18 && wx <= 18 && wz < -10) {
-    const t = Math.min(1, (-10 - wz) / 30);
-    y = Math.max(y, t * 10.5);
+
+  // 4. SW Rice Terraces (flat lowered paddy terrace y = -0.32m with smooth ramp at border)
+  if (wx <= VILLAGE_GEOM.riverMinX && wz > 4) {
+    const edgeT = Math.min(1, (wz - 4) / 1.8) * Math.min(1, (VILLAGE_GEOM.riverMinX - wx) / 1.4);
+    return -0.32 * edgeT;
   }
-  return y;
+
+  // 5. NW Misty Forest (two exact flat plateaus matching rendered ground slabs!)
+  if (wx <= VILLAGE_GEOM.riverMinX && wz <= 4) {
+    if (wz > 1.5) {
+      const t = (4 - wz) / 2.5;
+      return t * 0.80;
+    }
+    if (wz > -22.0) return 0.80;
+    if (wz > -24.5) {
+      const t = (-22.0 - wz) / 2.5;
+      return 0.80 + t * 0.80;
+    }
+    return 1.60;
+  }
+
+  // 6. SE Blacksmith Yard (exact flat terrace y = 0.40m with clean west ramp x: 16..17.8)
+  if (wx >= 16 && wz > 4) {
+    if (wx < 17.8) return ((wx - 16) / 1.8) * 0.40;
+    return 0.40;
+  }
+
+  // 7. NE Open-Pit Mine (3 exact flat stepped terraces: 1.0m, 2.0m, 3.0m)
+  if (wx >= 16 && wz <= 4) {
+    const xRamp = wx < 17.8 ? (wx - 16) / 1.8 : 1.0;
+    let targetY = 1.00;
+    if (wz > 2.0) {
+      targetY = 0.40 + ((4 - wz) / 2.0) * 0.60;
+    } else if (wz > -13.0) {
+      targetY = 1.00;
+    } else if (wz > -15.0) {
+      targetY = 1.00 + ((-13.0 - wz) / 2.0) * 1.00;
+    } else if (wz > -25.0) {
+      targetY = 2.00;
+    } else if (wz > -27.0) {
+      targetY = 2.00 + ((-25.0 - wz) / 2.0) * 1.00;
+    } else {
+      targetY = 3.00;
+    }
+    return targetY * xRamp;
+  }
+
+  // 8. Central Village Plaza & South Road (flat 0.00m)
+  return 0.0;
 }
 
 function getTerrainY(arenaMode, wx, wz) {
@@ -44,16 +115,17 @@ function getTerrainY(arenaMode, wx, wz) {
 }
 
 function getVillageZoneInfo(wx, wz) {
-  if (wx >= -18 && wx <= 18 && wz < -12) return '⑥ 正北 · 北山与仙门出口';
-  if (wx < -18 && wz > 2) return '③ 西南 · 灵谷稻田';
-  if (wx < -18 && wz <= 2) return '④ 西北 · 迷雾森林';
-  if (wx > 16 && wz <= 4) return '⑤ 东北 · 小型露天矿山';
-  if (wx > 16 && wz > 4) return '② 东南 · 铁匠铺';
+  if (wx >= -14 && wx <= 14 && wz < -10) return '⑥ 正北 · 北山石阶与仙门';
+  if (wx > VILLAGE_GEOM.riverMinX && wx < VILLAGE_GEOM.riverMaxX && wz >= -46 && wz <= 46) return '🌊 村西 · 青云溪流';
+  if (wx <= VILLAGE_GEOM.riverMinX && wz > 4) return '③ 西南 · 灵谷稻田';
+  if (wx <= VILLAGE_GEOM.riverMinX && wz <= 4) return '④ 西北 · 迷雾森林';
+  if (wx >= 16 && wz <= 4) return '⑤ 东北 · 小型露天矿山';
+  if (wx >= 16 && wz > 4) return '② 东南 · 铁匠铺';
   if (wz > 36) return '① 村中心 · 村口牌坊';
   return '① 村中心 · 古树广场（安全区）';
 }
 
-// Convert JSON building/plant/prop placements into world-space 3D AABB colliders
+// Convert JSON/JS building/plant placements into world-space 3D AABB colliders
 function pushDefColliders(out, def, x, baseY, z, scale = 1.0, tag = '') {
   if (!def || !def.colliders) return;
   for (const c of def.colliders) {
@@ -73,16 +145,16 @@ function buildSceneColliders(arenaMode, data, state) {
   const place = data.places[arenaMode];
   if (!place) return colliders;
 
-  // 1. Static Buildings from place/<arena>.json + building/buildings.json
+  // 1. Static Buildings
   if (place.buildings) {
     for (const b of place.buildings) {
       const def = data.buildings[b.type];
-      const by = getTerrainY(arenaMode, b.x, b.z);
+      const by = b.type === 'wooden_bridge' ? 0 : getTerrainY(arenaMode, b.x, b.z);
       pushDefColliders(colliders, def, b.x, by, b.z, b.scale || 1.0, b.label || b.type);
     }
   }
 
-  // 2. Static Plants (Tree trunks) from place/<arena>.json + plant/plants.json
+  // 2. Static Plants (Tree trunks)
   if (place.plants) {
     for (const pl of place.plants) {
       const def = data.plants[pl.type];
@@ -91,19 +163,81 @@ function buildSceneColliders(arenaMode, data, state) {
     }
   }
 
-  // 3. Village Active Ore Nodes (solid until mined!) & Stepped Mine Cliff Wall
+  // 3. Village Architecture Colliders: 1-Floor Viewing Balcony + Stairs + North Stair Railings + Ore Nodes
   if (arenaMode === 'village') {
+    const bal = VILLAGE_GEOM.balcony;
+    // Elevated 1-floor walkable deck (supported by 4 corner pillars so you can walk UNDERNEATH too!)
+    colliders.push({
+      minX: bal.deckMinX, maxX: bal.deckMaxX,
+      minY: bal.deckY - 0.28, maxY: bal.deckY,
+      minZ: bal.deckMinZ, maxZ: bal.deckMaxZ,
+      tag: '观景阁二楼平台'
+    });
+    // 4 Support pillars under the 1-floor balcony
+    for (const px of [bal.deckMinX + 0.35, bal.deckMaxX - 0.35]) {
+      for (const pz of [bal.deckMinZ + 0.35, bal.deckMaxZ - 0.35]) {
+        colliders.push({
+          minX: px - 0.22, maxX: px + 0.22,
+          minY: 0, maxY: bal.deckY - 0.25,
+          minZ: pz - 0.22, maxZ: pz + 0.22,
+          tag: '观景阁木柱'
+        });
+      }
+    }
+    // Safety railings on North & South sides of 1-floor deck (West & East open: East connects to stairs, West is jump-off view over the river!)
+    colliders.push({
+      minX: bal.deckMinX, maxX: bal.deckMaxX,
+      minY: bal.deckY, maxY: bal.deckY + 0.92,
+      minZ: bal.deckMinZ, maxZ: bal.deckMinZ + 0.22,
+      tag: '二楼北护栏'
+    });
+    colliders.push({
+      minX: bal.deckMinX, maxX: bal.deckMaxX,
+      minY: bal.deckY, maxY: bal.deckY + 0.92,
+      minZ: bal.deckMaxZ - 0.22, maxZ: bal.deckMaxZ,
+      tag: '二楼南护栏'
+    });
+    // 8 Solid Walkable Wooden Stair Steps climbing from Ground (0m) -> 1st Floor (+2.60m)
+    const stepW = (bal.stairMaxX - bal.stairMinX) / bal.steps;
+    const stepH = bal.deckY / bal.steps;
+    for (let i = 0; i < bal.steps; i++) {
+      // Step 0 at east end (stairMaxX), rising westward to deckMaxX (stairMinX)
+      const x1 = bal.stairMaxX - i * stepW;
+      const x0 = x1 - stepW;
+      const topY = (i + 1) * stepH;
+      colliders.push({
+        minX: x0, maxX: x1,
+        minY: Math.max(0, topY - 0.35), maxY: topY,
+        minZ: bal.stairMinZ, maxZ: bal.stairMaxZ,
+        tag: `木楼梯第${i + 1}级`
+      });
+    }
+
+    // North Mountain Staircase solid stone balustrades (prevent clipping into stair sides, while allowing jump-over!)
+    const ns = VILLAGE_GEOM.northStairs;
+    for (let i = 0; i < ns.steps; i++) {
+      const zMax = ns.startZ - i * ns.stepDepth;
+      const zMin = zMax - ns.stepDepth;
+      const topY = (i + 1) * ns.stepH;
+      // Left & right carved stone parapet walls (height = step top + 0.72m)
+      colliders.push({ minX: ns.minX - 0.45, maxX: ns.minX, minY: 0, maxY: topY + 0.72, minZ: zMin, maxZ: zMax, tag: '北山石阶西护栏' });
+      colliders.push({ minX: ns.maxX, maxX: ns.maxX + 0.45, minY: 0, maxY: topY + 0.72, minZ: zMin, maxZ: zMax, tag: '北山石阶东护栏' });
+    }
+    // North Mountain Summit cliff wall sides (left & right of staircase so you cannot clip inside mountain!)
+    colliders.push({ minX: ns.summitMinX, maxX: ns.minX - 0.45, minY: 0, maxY: ns.summitY, minZ: ns.summitMinZ, maxZ: ns.summitMaxZ, tag: '北山山体西崖' });
+    colliders.push({ minX: ns.maxX + 0.45, maxX: ns.summitMaxX, minY: 0, maxY: ns.summitY, minZ: ns.summitMinZ, maxZ: ns.summitMaxZ, tag: '北山山体东崖' });
+
+    // Active Ore Nodes (solid until mined!) & High Mine Cliff Face
     for (const it of state.villageInteractables) {
       if (!it.gathered && it.kind === 'ore') {
         const iy = getTerrainY('village', it.mx, it.mz);
         pushDefColliders(colliders, data.buildings.ore_node, it.mx, iy, it.mz, 1.0, it.label);
       }
     }
-    // High cliff face at far NE corner of open-pit mine
-    colliders.push({ minX: 40, maxX: 54, minY: 2.0, maxY: 8.6, minZ: -38, maxZ: -26, tag: '矿山峭壁' });
+    colliders.push({ minX: 42, maxX: 54, minY: 2.8, maxY: 9.2, minZ: -40, maxZ: -28, tag: '矿山峭壁' });
   }
 
-  // 4. Tomb Stone Coffins (solid, and player can jump ON TOP of them!)
+  // 4. Tomb Stone Coffins
   if (arenaMode === 'tomb') {
     for (const ch of state.chests) {
       const [cx, cy, cz] = state.to3D(ch.x, ch.y, 0);
@@ -126,14 +260,13 @@ function buildSceneColliders(arenaMode, data, state) {
   return colliders;
 }
 
-// Compute highest walkable surface (terrain OR top of solid object) directly under (wx, wz)
+// Compute highest walkable surface (terrain OR top of solid object/stair/balcony) directly under (wx, wz)
 function getSupportY(wx, wz, footY, radius, baseTerrainY, colliders) {
   let supportY = baseTerrainY;
   const r = radius * 0.72;
   for (let i = 0; i < colliders.length; i++) {
     const b = colliders[i];
     if (wx + r > b.minX && wx - r < b.maxX && wz + r > b.minZ && wz - r < b.maxZ) {
-      // If actor's feet are at or above top surface (within STEP_HEIGHT), they can stand on it!
       if (footY >= b.maxY - STEP_HEIGHT) {
         if (b.maxY > supportY) supportY = b.maxY;
       }
@@ -151,13 +284,9 @@ function resolveStaticCollisions3D(wx, wz, footY, radius, actorHeight, colliders
   for (let iter = 0; iter < 2; iter++) {
     for (let i = 0; i < colliders.length; i++) {
       const b = colliders[i];
-      // Height check (高矮机制):
-      // 1) Actor feet are above obstacle top (or within step-up height) -> walk over / stand on top!
       if (footY >= b.maxY - STEP_HEIGHT) continue;
-      // 2) Actor head is underneath an elevated beam/archway/pavilion roof -> walk cleanly underneath!
       if (headY <= b.minY + 0.08) continue;
 
-      // Closest point on AABB XZ to circle center
       const cx = Math.max(b.minX, Math.min(x, b.maxX));
       const cz = Math.max(b.minZ, Math.min(z, b.maxZ));
       const dx = x - cx;
@@ -172,7 +301,6 @@ function resolveStaticCollisions3D(wx, wz, footY, radius, actorHeight, colliders
           x += (dx / dist) * push;
           z += (dz / dist) * push;
         } else {
-          // Center fell inside box: push out along nearest face
           const dl = Math.abs(x - b.minX);
           const dr = Math.abs(b.maxX - x);
           const dn = Math.abs(z - b.minZ);
@@ -189,7 +317,7 @@ function resolveStaticCollisions3D(wx, wz, footY, radius, actorHeight, colliders
   return { wx: x, wz: z, hitWall };
 }
 
-// Head-clearance ceiling check when jumping under archways/pavilion roofs
+// Head-clearance ceiling check when jumping under archways/pavilion roofs/balcony
 function resolveCeilingCollision3D(wx, wz, footY, vh, radius, actorHeight, colliders) {
   if (vh <= 0) return { footY, vh };
   const r = radius * 0.7;
@@ -204,10 +332,8 @@ function resolveCeilingCollision3D(wx, wz, footY, vh, radius, actorHeight, colli
   return { footY, vh };
 }
 
-// Dynamic 3D Cylinder Separation (Player <-> NPC, Player <-> Monsters, Monster <-> Monster)
-// Allows leaping OVER shorter monsters when airborne!
+// Dynamic 3D Cylinder Separation (allows leaping OVER shorter monsters!)
 function resolveCylinderSeparation(ax, az, aFootY, aR, aH, bx, bz, bFootY, bR, bH, weightA = 0.5) {
-  // Vertical clearance check: jump cleanly over shorter entities!
   if (aFootY >= bFootY + bH - 0.15 || bFootY >= aFootY + aH - 0.15) return null;
   const dx = ax - bx, dz = az - bz;
   const minDist = aR + bR;
@@ -234,12 +360,10 @@ function drawCollidersDebug3D(batch, colliders) {
     const cz = (b.minZ + b.maxZ) * 0.5;
     const col = '#22d3ee';
     const th = 0.08;
-    // Top & bottom glowing perimeter edges
     batch.box(w, th, th, col, cx, b.maxY, b.minZ, 0.95);
     batch.box(w, th, th, col, cx, b.maxY, b.maxZ, 0.95);
     batch.box(th, th, d, col, b.minX, b.maxY, cz, 0.95);
     batch.box(th, th, d, col, b.maxX, b.maxY, cz, 0.95);
-    // 4 vertical corner posts
     batch.box(th, h, th, '#fbbf24', b.minX, b.minY + h * 0.5, b.minZ, 0.85);
     batch.box(th, h, th, '#fbbf24', b.maxX, b.minY + h * 0.5, b.minZ, 0.85);
     batch.box(th, h, th, '#fbbf24', b.minX, b.minY + h * 0.5, b.maxZ, 0.85);
@@ -248,5 +372,17 @@ function drawCollidersDebug3D(batch, colliders) {
 }
 
 window.XX = window.XX || {};
-Object.assign(window.XX, { STEP_HEIGHT, getVillageGroundY, getTerrainY, getVillageZoneInfo, buildSceneColliders, getSupportY, resolveStaticCollisions3D, resolveCeilingCollision3D, resolveCylinderSeparation, drawCollidersDebug3D });
+Object.assign(window.XX, {
+  STEP_HEIGHT,
+  VILLAGE_GEOM,
+  getVillageGroundY,
+  getTerrainY,
+  getVillageZoneInfo,
+  buildSceneColliders,
+  getSupportY,
+  resolveStaticCollisions3D,
+  resolveCeilingCollision3D,
+  resolveCylinderSeparation,
+  drawCollidersDebug3D
+});
 })();

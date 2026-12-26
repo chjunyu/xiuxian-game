@@ -3,7 +3,7 @@
 const {
   M4, MeshBatch, Renderer3D, ensureAudio, playSfx, toggleAudioState,
   buildHumanoid3D, buildNpc3D, buildMonster3D, drawPlant3D, drawBuilding3D,
-  STEP_HEIGHT, getVillageGroundY, getTerrainY, getVillageZoneInfo,
+  STEP_HEIGHT, VILLAGE_GEOM, getVillageGroundY, getTerrainY, getVillageZoneInfo,
   buildSceneColliders, getSupportY, resolveStaticCollisions3D,
   resolveCeilingCollision3D, resolveCylinderSeparation, drawCollidersDebug3D
 } = window.XX;
@@ -80,6 +80,7 @@ let combatBatch, studioBatch;
 let fxCanvas, fxCtx, mapCanvas, mapCtx;
 let lastVP = M4.identity();
 let lastCamPos = [0, 12, 16];
+let camSmoothY = 1.05, camExtraDist = 0;
 let activeColliders = [];
 let villageInteractables = [];
 
@@ -91,6 +92,7 @@ const keys = {};
 let player = {
   x: 320, y: 1340, vx: 0, vy: 0,
   wy: 0, supportY: 0, h: 0, vh: 0,
+  fallStartY: 0, landSquash: 0, wasInAir: false,
   jumpCount: 0, jumpSpin: 0, plunging: false,
   facing: Math.PI / 2,
   hp: 120, maxHp: 120, mp: 60, maxMp: 60,
@@ -332,6 +334,11 @@ function enterArena(mode) {
   player.supportY = getSupportY(pwx, pwz, getTerrainY(mode, pwx, pwz), roleDef.radius, getTerrainY(mode, pwx, pwz), activeColliders);
   player.wy = player.supportY;
   player.h = 0;
+  player.fallStartY = player.wy;
+  player.landSquash = 0;
+  player.wasInAir = false;
+  camSmoothY = player.wy + 1.05;
+  camExtraDist = 0;
 
   document.querySelectorAll('.arena-btn').forEach(btn => {
     const active = btn.id === `mode-${mode}`;
@@ -928,30 +935,45 @@ function updateArena(rawDt) {
     const baseTerrainY = getTerrainY(STATE.arena, pwx, pwz);
     const supportY = getSupportY(pwx, pwz, player.wy, pRadius, baseTerrainY, activeColliders);
     player.supportY = supportY;
+    player.landSquash = Math.max(0, player.landSquash - rawDt * 4.2);
 
-    // 5) Vertical height & gravity & step-up & ceiling clearance
-    if (player.wy > supportY + 0.01 || player.vh !== 0) {
+    // 5) Vertical height, ledge drop-off, gravity & tiered landing impact (高度与下落距离表达!)
+    if (player.wy > supportY + 0.02 || player.vh !== 0) {
+      if (!player.wasInAir) {
+        player.wasInAir = true;
+        player.fallStartY = player.wy;
+      }
+      if (player.wy > player.fallStartY) player.fallStartY = player.wy;
+
       player.wy += player.vh * rawDt;
       player.vh -= GRAVITY * rawDt;
 
-      // Ceiling collision (Paifang lintel / Pavilion roof)
+      // Ceiling collision (Paifang lintel / Pavilion roof / Balcony underside)
       const ceil = resolveCeilingCollision3D(pwx, pwz, player.wy, player.vh, pRadius, pHeight, activeColliders);
       player.wy = ceil.footY;
       player.vh = ceil.vh;
 
       if (player.wy <= supportY) {
         const wasPlunging = player.plunging;
+        const dropDist = Math.max(0, player.fallStartY - supportY);
         const landingImpact = Math.abs(player.vh);
         player.wy = supportY;
         player.vh = 0;
         player.jumpCount = 0;
         player.jumpSpin = 0;
         player.plunging = false;
+        player.wasInAir = false;
+        player.fallStartY = supportY;
+
+        const landedInRiver = STATE.arena === 'village' &&
+          pwx > VILLAGE_GEOM.riverMinX && pwx < VILLAGE_GEOM.riverMaxX &&
+          supportY <= VILLAGE_GEOM.riverBedY + 0.1;
 
         if (wasPlunging) {
           const w = getWeapon();
           const dmg = Math.round(w.dmg * 2.15 * (STATE.village.forgedWeapon ? 1.25 : 1.0));
           screenShake = 11;
+          player.landSquash = 0.95;
           playSfx('explode');
           slashes.push({ x: player.x, y: player.y, h: player.wy + 0.4, angle: 0, range: 112, arc: Math.PI * 2, color: '#facc15', life: 0.30, maxLife: 0.30 });
           spawnParticles(player.x, player.y, '#facc15', 22, 185, player.wy + 0.5);
@@ -962,17 +984,52 @@ function updateArena(rawDt) {
             }
           }
           gainMastery(w.id, 1.5);
-        } else if (landingImpact > 7) {
+        } else if (landedInRiver && (dropDist >= 0.6 || landingImpact > 5)) {
+          player.landSquash = Math.min(1.0, 0.3 + dropDist * 0.15);
+          playSfx('hit');
+          spawnParticles(player.x, player.y, '#7dd3fc', 18, 130, VILLAGE_GEOM.riverWaterY + 0.15);
+          spawnText(player.x, player.y, dropDist >= 1.4 ? `💦 跃入溪流 (-${dropDist.toFixed(1)}m)` : '💦 踏水溅花', '#38bdf8', dropDist >= 2.0, player.wy + 1.8);
+        } else if (dropDist >= 4.5) {
+          // High cliff / mountain / tall roof drop!
+          player.landSquash = 1.0;
+          screenShake = Math.max(screenShake, 9);
+          playSfx('explode');
+          slashes.push({ x: player.x, y: player.y, h: player.wy + 0.18, angle: 0, range: 74, arc: Math.PI * 2, color: '#e2e8f0', life: 0.28, maxLife: 0.28 });
+          spawnParticles(player.x, player.y, '#e2e8f0', 20, 165, player.wy + 0.2);
+          spawnText(player.x, player.y, `🌪️ 高空轻功落地 (-${dropDist.toFixed(1)}m)`, '#fde047', true, player.wy + 2.0);
+        } else if (dropDist >= 1.8) {
+          // 1-floor balcony / roof / mid-stairs drop!
+          player.landSquash = Math.min(0.9, 0.45 + dropDist * 0.10);
+          screenShake = Math.max(screenShake, 4.5);
+          playSfx('hit');
+          slashes.push({ x: player.x, y: player.y, h: player.wy + 0.14, angle: 0, range: 46, arc: Math.PI * 2, color: '#cbd5e1', life: 0.22, maxLife: 0.22 });
+          spawnParticles(player.x, player.y, '#cbd5e1', 12, 115, player.wy + 0.15);
+          spawnText(player.x, player.y, `⬇️ 跃落 -${dropDist.toFixed(1)}m`, '#f8fafc', true, player.wy + 1.8);
+        } else if (landingImpact > 7 || dropDist >= 0.8) {
+          player.landSquash = 0.35;
           spawnParticles(player.x, player.y, '#cbd5e1', 7, 75, player.wy + 0.1);
         }
       }
     } else {
-      // Grounded: step up stairs/curbs (<= STEP_HEIGHT) or step gently down slope
+      // Grounded: step up stairs/curbs (<= STEP_HEIGHT) or step gently down small stairs (<= 0.62m)
+      player.wasInAir = false;
+      player.fallStartY = player.wy;
       if (supportY >= player.wy) {
         if (supportY - player.wy <= STEP_HEIGHT) player.wy = supportY;
       } else {
-        if (player.wy - supportY <= 0.45) player.wy = supportY;
-        // Else walked off a roof/ledge: next frame enters airborne branch naturally!
+        if (player.wy - supportY <= 0.62) {
+          player.wy = supportY;
+        } else {
+          // Stepped off a 1-floor balcony / roof / cliff edge: enter smooth free-fall!
+          player.wasInAir = true;
+          player.fallStartY = player.wy;
+          player.vh = -1.2;
+        }
+      }
+      // Subtle wading ripples when walking inside the river
+      if (STATE.arena === 'village' && pwx > VILLAGE_GEOM.riverMinX && pwx < VILLAGE_GEOM.riverMaxX &&
+          player.wy <= VILLAGE_GEOM.riverBedY + 0.15 && Math.hypot(player.vx, player.vy) > 30 && Math.random() < 0.28) {
+        spawnParticles(player.x, player.y, '#bae6fd', 2, 42, VILLAGE_GEOM.riverWaterY + 0.08);
       }
     }
 
@@ -1182,8 +1239,10 @@ function updateArena(rawDt) {
   if (STATE.arena === 'village') {
     const zName = getVillageZoneInfo(pwx, pwz);
     const groundY = getTerrainY('village', pwx, pwz);
-    const perched = player.supportY > groundY + 0.35 ? ' · 登顶' : (player.h > 0.25 ? ' · 腾空' : '');
-    document.getElementById('villageZoneName').textContent = `${zName} (Y:${player.wy >= 0 ? '+' : ''}${player.wy.toFixed(1)}m${perched})`;
+    let heightTag = '';
+    if (player.h > 0.35) heightTag = ` · 离地${player.h.toFixed(1)}m`;
+    else if (player.supportY > groundY + 0.35) heightTag = ' · 二楼/登高';
+    document.getElementById('villageZoneName').textContent = `${zName} (海拔:${player.wy >= 0 ? '+' : ''}${player.wy.toFixed(1)}m${heightTag})`;
     document.getElementById('villageBagText').textContent = `灵谷:${STATE.village.rice} 草药:${STATE.village.herb} 铁矿:${STATE.village.ore} 丹药:${STATE.village.potions}`;
     const near = getNearestVillageInteractable();
     const pBtn = document.getElementById('interactPromptBtn');
@@ -1216,41 +1275,146 @@ function updateArena(rawDt) {
 function renderVillageEnvironment3D(batch) {
   const v = DATA.places.village;
 
-  // 1. 120x120 Basin Base Ground & Roads
-  batch.box(122, 0.4, 122, '#7da26c', 0, -0.22, 0);
-  batch.box(32, 0.12, 54, '#8db47b', 0, -0.02, 19);
-  batch.box(6.2, 0.10, 56, '#c7b897', 0, 0.03, 21);
-  batch.box(38, 0.10, 4.4, '#c7b897', 2, 0.03, 18);
-  batch.box(22, 0.10, 4.0, '#c7b897', -12, 0.03, -8);
+  // 1. Split East & West Base Ground around the CARVED OPEN West River (x: -20 .. -14) — ZERO burying!
+  // East Village Base Ground (x: -14 .. +62, top EXACTLY at y = 0.00m)
+  batch.box(76, 1.4, 124, '#7ea46d', 24, -0.70, 0);
+  // North & South River End Caps (z < -46 and z > 46, top at y = 0.00m)
+  batch.box(6.2, 1.4, 16, '#7ea46d', -17, -0.70, -54);
+  batch.box(6.2, 1.4, 16, '#7ea46d', -17, -0.70,  54);
+  // Central Plaza Turf & Paved Village Stone Roads (thin top at y = 0.015m — zero sinking!)
+  batch.box(29, 0.03, 52, '#8cb37a', 1, 0.00, 19);
+  batch.box(6.0, 0.03, 56, '#cbb997', 0, 0.012, 21);
+  batch.box(29, 0.03, 4.2, '#cbb997', 1.5, 0.012, 18);
+  batch.box(12, 0.03, 4.0, '#cbb997', -7.5, 0.012, -8);
 
-  // 2. Winding West Stream (X:-20..-14)
-  batch.box(6.2, 0.5, 92, '#3d6347', -17, -0.95, 1);
-  batch.box(5.6, 0.18, 90, '#2ea4c8', -17, -0.58 + Math.sin(arenaTime * 2.5) * 0.03, 1, 0.22);
-
-  // 3. Zone 3: SW Rice Terraces
-  batch.box(34, 0.3, 38, '#5f8b4d', -37, -0.95, 22);
-
-  // 4. Zone 4: NW Misty Forest Hill & Boss Clearing
-  batch.box(34, 2.2, 42, '#3b5741', -37, 0.55, -21);
-  batch.box(28, 2.8, 26, '#2f4936', -38, 1.15, -34);
-  batch.box(15, 0.25, 15, '#594233', -40, 1.55, -38);
-
-  // 5. Zone 2: SE Blacksmith Yard
-  batch.box(20, 0.55, 22, '#9a8468', 26, 0.18, 18);
-
-  // 6. Zone 5: NE Open-Pit Mine Steps & Cliff
-  batch.box(34, 1.6, 36, '#7b7467', 34, 0.85, -16);
-  batch.box(26, 2.8, 24, '#645e55', 38, 1.95, -22);
-  batch.box(16, 4.2, 16, '#524d47', 44, 3.05, -28);
-  batch.box(14, 6.6, 12, '#47433e', 47, 5.3, -32);
-
-  // 7. Zone 6: North Mountain Stone Stairs (Y: 0 -> +10.5m) & Platform
-  for (let i = 0; i < 16; i++) {
-    const z = -11 - i * 1.9;
-    const h = (i + 1) * 0.65;
-    batch.box(10.5, h, 2.1, i % 2 === 0 ? '#94a3b8' : '#7c8b9e', 0, h * 0.5, z);
+  // 2. CLEARLY VISIBLE Carved West River (X: -20 .. -14, Z: -46 .. +46)
+  // Dark pebble riverbed (top at exact y = -0.85m matching VILLAGE_GEOM.riverBedY!)
+  batch.box(6.2, 0.40, 92, '#3b4e43', -17, -1.05, 0);
+  // Carved stone river embankments lining BOTH banks (clearly defines river channel!)
+  batch.box(0.55, 1.05, 92, '#64748b', -13.95, -0.48, 0);
+  batch.box(0.55, 1.05, 92, '#64748b', -20.05, -0.48, 0);
+  // Bank stone coping lip along East & West river edges
+  batch.box(0.75, 0.10, 92, '#94a3b8', -13.90, 0.03, 0);
+  batch.box(0.75, 0.10, 92, '#94a3b8', -20.10, 0.03, 0);
+  // Vibrant Turquoise-Blue Flowing River Surface (y = -0.28m, clearly 0.28m below the banks!)
+  const waterWave = Math.sin(arenaTime * 2.6) * 0.025;
+  batch.box(5.7, 0.14, 91.6, '#0284c7', -17, VILLAGE_GEOM.riverWaterY - 0.05 + waterWave, 0, 0.28);
+  // Animated whitewater flow streaks drifting southward along the river
+  for (let i = 0; i < 18; i++) {
+    const flowZ = -42 + ((i * 5.2 + arenaTime * 3.8) % 86);
+    const laneX = -18.8 + (i % 3) * 1.8 + Math.sin(arenaTime * 2 + i) * 0.15;
+    batch.box(0.32, 0.03, 2.6, '#e0f2fe', laneX, VILLAGE_GEOM.riverWaterY + 0.035 + waterWave, flowZ, 0.85);
   }
-  batch.box(26, 10.6, 16, '#6f7e72', 0, 5.3, -44);
+  // Smooth wet riverbed boulders & riverbank reeds
+  for (const [rx, rz] of [[-18.6, 32], [-15.3, 12], [-18.5, 4], [-15.6, -18], [-18.2, -30]]) {
+    batch.sphere(0.45, 0.28, 0.42, '#475569', rx, -0.70, rz, 0, 7, 4);
+  }
+
+  // 3. Zone 3: SW Rice Terraces (x: -62 .. -20, z: +4 .. +62, EXACT flat top y = -0.32m!)
+  batch.box(42, 1.1, 58, '#668f52', -41, -0.87, 33);
+  // Connecting bank strip at West side near South Bridge (z: 2..4)
+  batch.box(42, 1.1, 4, '#7ea46d', -41, -0.55, 2.5);
+
+  // 4. Zone 4: NW Misty Forest — TWO EXACT 1:1 Flat Plateaus (0.80m & 1.60m) + Smooth Ramps
+  batch.box(42, 1.6, 24.5, '#3f5f46', -41, 0.00, -10.2); // top = 0.00 + 0.80 = +0.80m!
+  batch.box(42, 2.4, 38.0, '#314c38', -41, 0.40, -43.5); // top = 0.40 + 1.20 = +1.60m!
+  batch.box(14, 0.04, 14, '#594233', -40, 1.61, -38);    // Boss clearing dirt circle at exact 1.60m!
+
+  // 5. Zone 2: SE Blacksmith Yard — EXACT 1:1 Flat Terrace (+0.40m) with West Ramp
+  batch.box(44, 0.80, 56, '#9c8669', 39.8, 0.00, 32); // top = +0.40m!
+  batch.push(); batch.translate(16.9, 0.16, 20); batch.rotateZ(0.22);
+  batch.box(1.9, 0.14, 16, '#b09878', 0, 0, 0); batch.pop();
+
+  // 6. Zone 5: NE Open-Pit Mine — 3 EXACT 1:1 Stepped Terraces (+1.0m, +2.0m, +3.0m) + High Cliff
+  batch.box(44, 1.4, 15.0, '#7d7568', 39.8, 0.30, -5.5);  // top = +1.00m!
+  batch.box(44, 2.4, 12.0, '#686157', 39.8, 0.80, -19.0); // top = +2.00m!
+  batch.box(44, 3.4, 32.0, '#544f48', 39.8, 1.30, -41.0); // top = +3.00m!
+  batch.box(12, 6.4, 12.0, '#44403c', 48.0, 6.00, -34.0); // High cliff backdrop
+
+  // 7. NEW 1-Floor Village Wooden Staircase & Viewing Balcony (观景阁二楼平台, +2.60m)
+  const bal = VILLAGE_GEOM.balcony;
+  const bCx = (bal.deckMinX + bal.deckMaxX) * 0.5;
+  const bCz = (bal.deckMinZ + bal.deckMaxZ) * 0.5;
+  const bW = bal.deckMaxX - bal.deckMinX;
+  const bD = bal.deckMaxZ - bal.deckMinZ;
+  // 4 Round Timber Support Columns + Stone Bases (open walkthrough underneath!)
+  for (const px of [bal.deckMinX + 0.35, bal.deckMaxX - 0.35]) {
+    for (const pz of [bal.deckMinZ + 0.35, bal.deckMaxZ - 0.35]) {
+      batch.cylinder(0.24, 0.28, 0.24, '#64748b', px, 0.12, pz, 0, 8);
+      batch.cylinder(0.17, 0.19, bal.deckY - 0.24, '#5c3114', px, (bal.deckY - 0.24) * 0.5 + 0.12, pz, 0, 8);
+    }
+  }
+  // Elevated 1st-Floor Wooden Balcony Deck (top EXACTLY at y = +2.60m!)
+  batch.box(bW, 0.26, bD, '#92400e', bCx, bal.deckY - 0.13, bCz);
+  for (let px = bal.deckMinX + 0.4; px < bal.deckMaxX; px += 0.65) {
+    batch.box(0.08, 0.02, bD - 0.1, '#5c3114', px, bal.deckY + 0.005, bCz);
+  }
+  // North & South Wooden Guardrails (West edge open for jumping down toward river!)
+  for (const rz of [bal.deckMinZ + 0.12, bal.deckMaxZ - 0.12]) {
+    batch.box(bW, 0.11, 0.14, '#78350f', bCx, bal.deckY + 0.88, rz);
+    batch.box(bW, 0.07, 0.10, '#6b3410', bCx, bal.deckY + 0.46, rz);
+    for (let px = bal.deckMinX + 0.35; px <= bal.deckMaxX - 0.2; px += 1.55) {
+      batch.cylinder(0.075, 0.085, 0.90, '#78350f', px, bal.deckY + 0.45, rz, 0, 7);
+    }
+  }
+  // Hanging Lanterns marking the 1-floor Balcony
+  batch.sphere(0.20, 0.24, 0.20, '#f97316', bal.deckMinX + 0.35, bal.deckY + 1.15, bal.deckMinZ + 0.12, 0.9, 8, 5);
+  batch.sphere(0.20, 0.24, 0.20, '#f97316', bal.deckMinX + 0.35, bal.deckY + 1.15, bal.deckMaxZ - 0.12, 0.9, 8, 5);
+  // 8 Crisp Wooden Stair Steps climbing from Ground (0.0m) -> 1st Floor (+2.60m)
+  const bStepW = (bal.stairMaxX - bal.stairMinX) / bal.steps;
+  const bStepH = bal.deckY / bal.steps;
+  const stCz = (bal.stairMinZ + bal.stairMaxZ) * 0.5;
+  const stD = bal.stairMaxZ - bal.stairMinZ;
+  for (let i = 0; i < bal.steps; i++) {
+    const sx = bal.stairMaxX - (i + 0.5) * bStepW;
+    const topY = (i + 1) * bStepH;
+    // Dark riser + warm light oak tread + crisp front edge highlight so EVERY step pops clearly!
+    batch.box(bStepW, topY - 0.06, stD, '#5c3114', sx, (topY - 0.06) * 0.5, stCz);
+    batch.box(bStepW + 0.04, 0.08, stD + 0.06, i % 2 === 0 ? '#b45309' : '#9a3412', sx, topY - 0.04, stCz);
+    batch.box(0.06, 0.04, stD + 0.08, '#fde68a', sx + bStepW * 0.48, topY - 0.01, stCz, 0.15);
+  }
+  // Angled Wooden Staircase Handrails on both sides of the 1-floor stairs
+  for (const sSide of [bal.stairMinZ - 0.08, bal.stairMaxZ + 0.08]) {
+    batch.cylinder(0.07, 0.08, 0.95, '#78350f', bal.stairMaxX, 0.48, sSide, 0, 6);
+    batch.cylinder(0.07, 0.08, 0.95, '#78350f', bal.stairMinX, bal.deckY + 0.46, sSide, 0, 6);
+    batch.push();
+    batch.translate((bal.stairMinX + bal.stairMaxX) * 0.5, bal.deckY * 0.5 + 0.88, sSide);
+    batch.rotateZ(-Math.atan2(bal.deckY, bal.stairMaxX - bal.stairMinX));
+    batch.box(Math.hypot(bal.deckY, bal.stairMaxX - bal.stairMinX) + 0.2, 0.10, 0.12, '#78350f', 0, 0, 0);
+    batch.pop();
+  }
+
+  // 8. Zone 6: Crisp North Mountain Stone Stairs (EXACT 16 steps × 0.55m = +8.80m) + Stone Balustrades & Lanterns
+  const ns = VILLAGE_GEOM.northStairs;
+  const stWidth = ns.maxX - ns.minX;
+  for (let i = 0; i < ns.steps; i++) {
+    const zCenter = ns.startZ - (i + 0.5) * ns.stepDepth;
+    const topY = (i + 1) * ns.stepH;
+    // Solid dark carved stone riser body
+    batch.box(stWidth, topY - 0.09, ns.stepDepth, '#475569', 0, (topY - 0.09) * 0.5, zCenter);
+    // Contrasting lighter carved stone tread slab on top
+    batch.box(stWidth + 0.06, 0.10, ns.stepDepth + 0.06, i % 2 === 0 ? '#cbd5e1' : '#94a3b8', 0, topY - 0.05, zCenter);
+    // Crisp bright front nosing strip so every single stair step is unmistakably clear!
+    batch.box(stWidth + 0.08, 0.05, 0.14, '#f1f5f9', 0, topY - 0.02, zCenter + ns.stepDepth * 0.48, 0.12);
+    // Left & right carved stone parapet side walls (护栏)
+    for (const sideX of [ns.minX - 0.24, ns.maxX + 0.24]) {
+      const wallH = topY + 0.72;
+      batch.box(0.48, wallH, ns.stepDepth + 0.04, '#64748b', sideX, wallH * 0.5, zCenter);
+      batch.box(0.56, 0.12, ns.stepDepth + 0.08, '#cbd5e1', sideX, wallH + 0.04, zCenter);
+      // Glowing carved stone lantern posts every 4 steps
+      if (i % 4 === 0 || i === ns.steps - 1) {
+        batch.cylinder(0.18, 0.22, 0.48, '#94a3b8', sideX, wallH + 0.34, zCenter, 0, 6);
+        batch.sphere(0.18, 0.20, 0.18, '#fbbf24', sideX, wallH + 0.68, zCenter, 0.92, 7, 5);
+        batch.cylinder(0.04, 0.32, 0.18, '#334155', sideX, wallH + 0.92, zCenter, 0, 6);
+      }
+    }
+  }
+  // North Mountain Summit Platform (EXACT flat top = +8.80m matching step 16!)
+  const sumW = ns.summitMaxX - ns.summitMinX;
+  const sumD = ns.summitMaxZ - ns.summitMinZ;
+  const sumCz = (ns.summitMinZ + ns.summitMaxZ) * 0.5;
+  batch.box(sumW, ns.summitY, sumD, '#5d6b62', 0, ns.summitY * 0.5, sumCz);
+  batch.box(sumW - 0.6, 0.12, sumD - 0.6, '#94a3b8', 0, ns.summitY - 0.04, sumCz); // summit flagstone top
 
   // Distant Floating Immortal Peak Silhouette (conical rocky peaks + floating isle)
   batch.cylinder(1.5, 13.0, 32, '#5a7882', -14, 16, -84, 0, 8);
@@ -1264,12 +1428,12 @@ function renderVillageEnvironment3D(batch) {
     batch.cylinder(rad * 0.16, rad, r.h * 1.15, '#466855', r.x, r.h * 0.52, r.z, 0, 7);
   }
 
-  // 8. All Buildings from place/village.js + building/buildings.js
+  // 9. All Buildings from place/village.js + building/buildings.js
   for (const b of v.buildings || []) {
     drawBuilding3D(batch, b, DATA.buildings, 'village', arenaTime);
   }
 
-  // 9. All Plants from place/village.js + plant/plants.js
+  // 10. All Plants from place/village.js + plant/plants.js
   for (const pl of v.plants || []) {
     drawPlant3D(batch, pl, DATA.plants, 'village', arenaTime);
   }
@@ -1414,7 +1578,9 @@ function renderArena3D() {
   let pose = 'idle', posePhase = 0;
   if (player.plunging) pose = 'plunge';
   else if (player.jumpSpin > 0) { pose = 'double_jump'; posePhase = 1 - player.jumpSpin / 0.36; }
+  else if (player.h > 0.35 && player.vh < -1.5) pose = 'fall';
   else if (player.h > 0.12) pose = 'jump';
+  else if (player.landSquash > 0.08 && speed < 35) { pose = 'land'; posePhase = player.landSquash; }
   else if (player.dodgeTimer > 0) pose = 'dodge';
   else if (player.attackAnim > 0) { pose = 'slash'; posePhase = 1 - player.attackAnim / 0.24; }
   else if (player.charging) pose = 'charge';
@@ -1455,11 +1621,15 @@ function renderArena3D() {
     batch.box(sz, sz, sz, p.color, ptx, p.h, ptz, 0.85);
   }
 
-  // Camera follow
+  // Camera follow with smooth damped vertical tracking & altitude pull-back so drops FEEL genuinely deep!
   const cm = CAM_MODES[STATE.camModeIdx];
-  const camDist = isVillage ? cm.dist * 1.12 : cm.dist;
+  const desiredY = player.wy + 1.05;
+  camSmoothY += (desiredY - camSmoothY) * 0.14;
+  const desiredExtra = Math.min(5.2, player.h * 0.72 + (player.wy > 2.2 ? (player.wy - 2.2) * 0.22 : 0));
+  camExtraDist += (desiredExtra - camExtraDist) * 0.10;
+  const camDist = (isVillage ? cm.dist * 1.12 : cm.dist) + camExtraDist;
   const targetX = isVillage ? px : px * 0.45;
-  const targetY = player.wy + 1.05;
+  const targetY = camSmoothY;
   const targetZ = isVillage ? pz : pz * 0.45;
   const shakeX = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 0.04 : 0;
   const shakeY = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 0.04 : 0;
@@ -1484,6 +1654,49 @@ function renderArena2DOverlay() {
   c.clearRect(0, 0, cw, ch);
   if (flashRed > 0) { c.fillStyle = `rgba(239,68,68,${flashRed * 0.26})`; c.fillRect(0, 0, cw, ch); }
   if (slowMoTimer > 0) { c.fillStyle = 'rgba(14,165,233,0.12)'; c.fillRect(0, 0, cw, ch); }
+
+  // Live Vertical Drop-Height Plumb Line & Wind Speed Streaks when jumping/falling from high places!
+  if (player.h > 0.65) {
+    const [px, , pz] = to3D(player.x, player.y, 0);
+    const pFeet = projectTo2D(px, player.wy, pz);
+    const pGround = projectTo2D(px, player.supportY, pz);
+    if (pFeet && pGround) {
+      c.save();
+      c.strokeStyle = player.vh < -2 ? 'rgba(250,204,21,0.82)' : 'rgba(56,189,248,0.72)';
+      c.lineWidth = 1.6;
+      c.setLineDash([4, 4]);
+      c.beginPath();
+      c.moveTo(pFeet.sx, pFeet.sy);
+      c.lineTo(pGround.sx, pGround.sy);
+      c.stroke();
+      c.setLineDash([]);
+      // Drop distance readout right along the vertical drop line
+      const midX = (pFeet.sx + pGround.sx) * 0.5 + 24;
+      const midY = (pFeet.sy + pGround.sy) * 0.5;
+      const label = `${player.vh < -2 ? '↓' : '↕'} ${player.h.toFixed(1)}m`;
+      c.font = 'bold 11px monospace';
+      c.textAlign = 'center';
+      const tw = c.measureText(label).width + 10;
+      c.fillStyle = 'rgba(15,23,42,0.82)';
+      c.fillRect(midX - tw / 2, midY - 9, tw, 16);
+      c.fillStyle = player.vh < -2 ? '#fde047' : '#7dd3fc';
+      c.fillText(label, midX, midY + 3);
+      c.restore();
+    }
+    // Upward rushing wind lines during fast free-fall (vh < -7)
+    if (player.vh < -7.0) {
+      c.save();
+      const alpha = Math.min(0.45, (Math.abs(player.vh) - 7) * 0.035);
+      c.strokeStyle = `rgba(224,242,254,${alpha})`;
+      c.lineWidth = 1.5;
+      for (let i = 0; i < 8; i++) {
+        const sx = ((i * 107 + Math.floor(arenaTime * 35)) % cw);
+        const sy = ((i * 83 - arenaTime * 680) % ch + ch) % ch;
+        c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx, sy + 36); c.stroke();
+      }
+      c.restore();
+    }
+  }
 
   // Projected Enemy HP bars
   for (const e of enemies) {

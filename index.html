@@ -360,77 +360,168 @@
       </div>
     </section>
 
-    <!-- ==================== VIEW 4: CULTIVATION & 90 CAP ==================== -->
-    <section id="view-cultivate" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-2.5">
-      <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-sm font-bold">丹田开窍 · 感气境修炼（天道忌满，人道忌全）</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">开满 120 穴窍踏入感气境，3D 人物周身将亮起属性灵珠！</p>
+    <!-- ==================== VIEW 4: STAGE 1 CULTIVATION · 3D 361 ACUPOINTS & 90 CAP ==================== -->
+    <section id="view-cultivate" class="hidden space-y-2.5">
+      <!-- Top Row: 3D Interactive Human Meridian Body Model + 14 Meridians & 361 Acupoint Browser -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+        <!-- Left: 3D Translucent Human Body Model (361 Acupoints Light Up Live!) -->
+        <div class="lg:col-span-6 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <div>
+              <h2 class="text-sm font-bold">🧘 第1境 · 3D 人体经脉穴窍图（点亮即发光）</h2>
+              <p class="text-[11px] text-[var(--muted-foreground)]">拖拽360°旋转查看正背面经脉 · 单击穴位查看定位 · 双击或点下方按钮消耗灵气点亮！</p>
+            </div>
+            <span id="acupointText" class="px-2 py-0.5 rounded-lg bg-sky-500/15 border border-sky-400/40 text-sky-300 font-mono text-xs font-bold">0 / 361</span>
           </div>
-          <button onclick="rerollBagua()" class="px-2.5 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--content)] hover:opacity-85">
-            ☯️ 天道AI重定八卦（15灵石）
-          </button>
+
+          <div class="w-full h-2 bg-[var(--content)] rounded-full overflow-hidden border border-[var(--border)]">
+            <div id="acupointBar" class="h-full bg-gradient-to-r from-sky-400 via-amber-400 to-emerald-400 transition-all" style="width:0%"></div>
+          </div>
+
+          <!-- 3D Human Acupoint Canvas -->
+          <div class="relative w-full aspect-[13/12] max-h-[430px] rounded-xl overflow-hidden border border-[var(--border)] bg-slate-950">
+            <canvas id="acupointGlCanvas" width="560" height="516" class="absolute inset-0 w-full h-full block"></canvas>
+            <canvas id="acupointHudCanvas" width="560" height="516" class="absolute inset-0 w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+
+            <!-- Top-Left Meridian Flow Overlay -->
+            <div class="absolute top-1.5 left-1.5 bg-black/70 border border-white/15 rounded-lg px-2 py-1 text-[10px] text-white pointer-events-none max-w-[52%]">
+              <div id="meridianHudTitle" class="font-bold text-amber-300">全部 14 经脉 · 361 穴窍</div>
+              <div id="meridianHudFlow" class="text-slate-300 mt-0.5 leading-snug">左阴右阳，中任督 · 点击穴位点亮</div>
+            </div>
+
+            <!-- Camera View Preset Buttons -->
+            <div class="absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+              <div class="flex items-center gap-1">
+                <button onclick="setAcupointView('front')" class="px-2 py-1 rounded bg-black/75 border border-white/20 text-white hover:bg-slate-800">正面</button>
+                <button onclick="setAcupointView('back')" class="px-2 py-1 rounded bg-black/75 border border-white/20 text-white hover:bg-slate-800">背面</button>
+                <button onclick="setAcupointView('left')" class="px-2 py-1 rounded bg-black/75 border border-white/20 text-white hover:bg-slate-800">左侧</button>
+                <button onclick="setAcupointView('right')" class="px-2 py-1 rounded bg-black/75 border border-white/20 text-white hover:bg-slate-800">右侧</button>
+                <button id="acupointSpinBtn" onclick="toggleAcupointSpin()" class="px-2 py-1 rounded bg-black/75 border border-white/20 text-amber-300 hover:bg-slate-800">🔄 旋转: 关</button>
+              </div>
+              <div class="flex items-center gap-1">
+                <button onclick="zoomAcupointView(-0.35)" class="px-2 py-1 rounded bg-black/75 border border-white/20 text-white hover:bg-slate-800">+</button>
+                <button onclick="zoomAcupointView(0.35)" class="px-2 py-1 rounded bg-black/75 border border-white/20 text-white hover:bg-slate-800">-</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Selected Acupoint Detail & Lighting Controls -->
+          <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-1">
+              <div class="flex items-center gap-1.5">
+                <span id="selAcuCode" class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono font-bold">CV6</span>
+                <span id="selAcuName" class="text-sm font-bold text-amber-300">气海</span>
+                <span id="selAcuMeridian" class="text-[var(--muted-foreground)]">任脉</span>
+              </div>
+              <span id="selAcuStatus" class="px-2 py-0.5 rounded text-[11px] bg-slate-700 text-slate-300">未点亮</span>
+            </div>
+            <div id="selAcuLoc" class="text-[11px] text-slate-200 leading-relaxed">位置：下腹部，脐下1.5寸，前正中线上</div>
+            <div id="selAcuMeta" class="text-[11px] text-[var(--muted-foreground)] leading-relaxed">走向：会阴 → 丹田气海 → 膻中胸正中 → 承浆 · 时辰：全天周天</div>
+            <div class="flex flex-wrap gap-1.5 pt-0.5">
+              <button id="lightOneAcuBtn" onclick="lightSelectedAcupoint()" class="flex-1 py-1.5 px-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-black transition">
+                ✨ 点亮此穴 (2灵气)
+              </button>
+              <button onclick="openAcupoints(12)" class="flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition">
+                ⚡ 顺脉连开12窍 (20灵气)
+              </button>
+              <button onclick="lightCurrentMeridian()" class="py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition">
+                🌟 贯通本经
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div class="space-y-1.5">
-          <div class="text-xs font-semibold">1. 选择丹田本源属性</div>
-          <div id="dantianElemGrid" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-xs"></div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2">
-            <div class="flex justify-between text-xs">
-              <span class="font-bold">360 穴窍开启进度</span>
-              <span id="acupointText" class="font-mono font-bold text-[var(--primary)]">0 / 360</span>
+        <!-- Right: 14 Meridians Filter, 361 Acupoint Picker & Full 走向图 Table -->
+        <div class="lg:col-span-6 flex flex-col gap-2.5">
+          <!-- Meridian Filter & Acupoint Search -->
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">14 经脉筛选 · 361 真实穴窍库（源自 361_acupoints.xlsx）</h3>
+              <span id="meridianCompleteBadge" class="text-xs font-mono text-emerald-400 font-semibold">已贯通 0/14 经脉</span>
             </div>
-            <div class="w-full h-2 bg-[var(--card)] rounded-full overflow-hidden">
-              <div id="acupointBar" class="h-full bg-[var(--primary)] transition-all" style="width:0%"></div>
+            <div id="meridianFilterGrid" class="flex flex-wrap gap-1 text-[11px]"></div>
+            <div class="flex items-center gap-1.5 pt-0.5">
+              <input id="acupointSearchInput" oninput="renderAcupointList()" type="text" placeholder="搜索穴位名、代码或部位（如：足三里、合谷、百会、涌泉、LU1）" class="w-full px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-xs text-[var(--foreground)] placeholder:text-slate-500 focus:outline-none focus:border-sky-400" style="user-select:text;-webkit-user-select:text;" />
             </div>
-            <div class="flex gap-1.5">
-              <button onclick="openAcupoints(12)" class="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] border border-[var(--border)]">
-                引气开12窍 (20灵气)
-              </button>
-              <button onclick="openAcupoints(60)" class="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">
-                周天开60窍 (90灵气)
-              </button>
-            </div>
+            <div id="acupointChipList" class="grid grid-cols-3 sm:grid-cols-4 gap-1 max-h-40 overflow-y-auto pr-1 text-[11px]"></div>
           </div>
 
-          <div id="cap90Card" class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2">
-            <div class="flex justify-between text-xs">
-              <span class="font-bold">丹田灵气纯度（天限90）</span>
-              <span id="purityText" class="font-mono font-bold">78 / 90</span>
+          <!-- User's Complete 经脉走向图 & 十二时辰对照表 -->
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2 flex-1 flex flex-col min-h-[260px]">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">📜 十二正经 & 任督二脉走向图（点击任意行在3D人体高亮流动）</h3>
             </div>
-            <div class="w-full h-2 bg-[var(--card)] rounded-full overflow-hidden">
-              <div id="purityBar" class="h-full bg-amber-500 transition-all" style="width:78%"></div>
+            <div class="overflow-x-auto overflow-y-auto max-h-[270px] rounded-lg border border-[var(--border)]">
+              <table class="w-full text-[11px] text-left border-collapse">
+                <thead class="bg-[var(--content)] text-[var(--muted-foreground)] sticky top-0 z-10">
+                  <tr>
+                    <th class="px-2 py-1.5 border-b border-[var(--border)] whitespace-nowrap">分组 / 经脉</th>
+                    <th class="px-2 py-1.5 border-b border-[var(--border)]">走向简述</th>
+                    <th class="px-2 py-1.5 border-b border-[var(--border)] whitespace-nowrap">对应时辰</th>
+                    <th class="px-2 py-1.5 border-b border-[var(--border)]">调理关注 / 贯通加成</th>
+                  </tr>
+                </thead>
+                <tbody id="meridianFlowTableBody" class="divide-y divide-[var(--border)]"></tbody>
+              </table>
             </div>
-            <div class="flex flex-wrap gap-1.5">
-              <button onclick="refinePurity()" class="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-[var(--card)] border border-[var(--border)] hover:opacity-85">
-                淬炼纯度 +6 (15灵气)
-              </button>
-              <button onclick="attemptForceBreak()" class="flex-1 py-1.5 rounded-lg text-xs font-bold bg-rose-600 text-white hover:bg-rose-500">
-                ⚡ 强冲90天限
-              </button>
-            </div>
-            <button onclick="attemptDestinyBreak()" class="w-full py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-black hover:bg-amber-400">
-              🌟 消耗破限残痕安全破百 (拥有: <span id="breakCountInline">0</span>)
-            </button>
           </div>
-        </div>
-
-        <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2">
-          <div class="flex items-center justify-between text-xs">
-            <span class="font-bold">天道AI先天八卦面板（受90法则制约）</span>
-            <span id="baguaDetail" class="text-[var(--muted-foreground)]">乾卦 · 阳刚锐进</span>
-          </div>
-          <div id="statBars" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
         </div>
       </div>
 
-      <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2.5">
-        <h2 class="text-sm font-bold">十境组合扩容树（源自1丹田延申）</h2>
-        <div id="realmTree" class="space-y-1.5 text-xs max-h-[430px] overflow-y-auto pr-1"></div>
+      <!-- Bottom Row: Dantian Element, 90 Cap Tribulation, Bagua Stats & 10-Realm Tree -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+        <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold">丹田本源 · 天限90淬炼（开满120穴窍踏入感气境）</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">天道忌满，人道忌全：强冲90引动雷劫，需以破限残痕逆天破百。</p>
+            </div>
+            <button onclick="rerollBagua()" class="px-2.5 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--content)] hover:opacity-85">
+              ☯️ 天道AI重定八卦（15灵石）
+            </button>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-xs font-semibold">1. 选择丹田本源属性（决定3D人体丹田核心与周身灵珠色）</div>
+            <div id="dantianElemGrid" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-xs"></div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div id="cap90Card" class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2">
+              <div class="flex justify-between text-xs">
+                <span class="font-bold">丹田灵气纯度（天限90）</span>
+                <span id="purityText" class="font-mono font-bold">78 / 90</span>
+              </div>
+              <div class="w-full h-2 bg-[var(--card)] rounded-full overflow-hidden">
+                <div id="purityBar" class="h-full bg-amber-500 transition-all" style="width:78%"></div>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <button onclick="refinePurity()" class="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-[var(--card)] border border-[var(--border)] hover:opacity-85">
+                  淬炼纯度 +6 (15灵气)
+                </button>
+                <button onclick="attemptForceBreak()" class="flex-1 py-1.5 rounded-lg text-xs font-bold bg-rose-600 text-white hover:bg-rose-500">
+                  ⚡ 强冲90天限
+                </button>
+              </div>
+              <button onclick="attemptDestinyBreak()" class="w-full py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-black hover:bg-amber-400">
+                🌟 消耗破限残痕安全破百 (拥有: <span id="breakCountInline">0</span>)
+              </button>
+            </div>
+
+            <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-bold">天道AI先天八卦面板</span>
+                <span id="baguaDetail" class="text-[var(--muted-foreground)]">乾卦 · 阳刚锐进</span>
+              </div>
+              <div id="statBars" class="grid grid-cols-2 gap-1.5 text-xs"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2.5">
+          <h2 class="text-sm font-bold">十境组合扩容树（源自1丹田延申）</h2>
+          <div id="realmTree" class="space-y-1.5 text-xs max-h-[300px] overflow-y-auto pr-1"></div>
+        </div>
       </div>
     </section>
 
@@ -520,6 +611,7 @@
   <script src="./Role/roles.js"></script>
   <script src="./Role/weapons.js"></script>
   <script src="./Role/cultivation.js"></script>
+  <script src="./Role/acupoints.js"></script>
   <script src="./plant/plants.js"></script>
   <script src="./building/buildings.js"></script>
   <script src="./monster/monsters.js"></script>
@@ -535,6 +627,7 @@
   <script src="./src/audio.js"></script>
   <script src="./src/physics.js"></script>
   <script src="./src/models.js"></script>
+  <script src="./src/acupoint_viewer.js"></script>
   <script src="./src/game.js"></script>
 </body>
 </html>

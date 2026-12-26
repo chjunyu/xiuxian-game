@@ -5,7 +5,8 @@ const {
   buildHumanoid3D, buildNpc3D, buildMonster3D, drawPlant3D, drawBuilding3D,
   STEP_HEIGHT, VILLAGE_GEOM, getVillageGroundY, getTerrainY, getVillageZoneInfo,
   buildSceneColliders, getSupportY, resolveStaticCollisions3D,
-  resolveCeilingCollision3D, resolveCylinderSeparation, drawCollidersDebug3D
+  resolveCeilingCollision3D, resolveCylinderSeparation, drawCollidersDebug3D,
+  AcupointViewer3D
 } = window.XX;
 
 let DATA = null;
@@ -37,6 +38,10 @@ const STATE = {
   realm: 0,
   dantianElem: 'thunder',
   acupoints: 0,
+  openedAcupoints: new Set(),
+  completedMeridians: new Set(),
+  selectedMeridian: 'ALL',
+  selectedAcupointIdx: 0,
   purity: 78,
   purityCap: 90,
   heroRobe: '#2563eb',
@@ -75,7 +80,7 @@ const STUDIO = {
   time: 0
 };
 
-let combatRenderer, studioRenderer;
+let combatRenderer, studioRenderer, acupointViewer;
 let combatBatch, studioBatch;
 let fxCanvas, fxCtx, mapCanvas, mapCtx;
 let lastVP = M4.identity();
@@ -1933,20 +1938,305 @@ function selectDantianElem(id) {
   updateAllUI();
 }
 
-function openAcupoints(n) {
-  const cost = n === 12 ? 20 : 90;
-  if (STATE.qi < cost) { showToast('灵气不足', `需要 ${cost} 点灵气。`, 'rose'); return; }
-  STATE.qi -= cost;
-  STATE.acupoints = Math.min(360, STATE.acupoints + n);
-  playSfx('chime');
+function getMeridianById(id) {
+  return DATA.acupoints?.meridians.find(m => m.id === id) || null;
+}
+
+function checkMeridianAndRealmProgress() {
+  if (!DATA.acupoints) return;
+  STATE.acupoints = STATE.openedAcupoints.size;
+  for (const m of DATA.acupoints.meridians) {
+    if (!STATE.completedMeridians.has(m.id)) {
+      const done = m.pointIds.every(pid => STATE.openedAcupoints.has(pid));
+      if (done) {
+        STATE.completedMeridians.add(m.id);
+        player.maxMp += 8;
+        player.maxHp += 12;
+        playSfx('chime');
+        showToast(`🌟 经脉贯通：【${m.name}】！`, `该经脉 ${m.count} 穴全部点亮！获得永久加成：${m.bonus}`, 'emerald');
+        logEvent(`🌟 贯通【${m.name}】(${m.count}穴)：${m.bonus}`);
+      }
+    }
+  }
   if (STATE.realm === 0 && STATE.acupoints >= 120) {
     STATE.realm = 1;
     STATE.quest.dantianOpened = true;
     unlockAch('a1');
-    showToast('🌟 突破成功 · 踏入【1. 感气境】！', '丹田已开，3D 人物周身已环绕属性灵珠，气血上限 +45！', 'amber');
-    logEvent('🌟 开满120穴窍，突破至【感气境】！');
+    showToast('🌟 突破成功 · 踏入【1. 感气境】！', '已点亮 120 处人体穴窍，丹田大开，3D 人物周身环绕属性灵珠！', 'amber');
+    logEvent('🌟 点亮120处穴窍，突破至【感气境】！');
+  }
+}
+
+function lightSingleAcupoint(idx, silent = false) {
+  if (!DATA.acupoints) return false;
+  const pt = DATA.acupoints.points[idx];
+  if (!pt) return false;
+  if (STATE.openedAcupoints.has(idx)) {
+    if (!silent) showToast('穴窍已点亮', `${pt.code}【${pt.name}】已流转灵气，无需重复点亮。`, 'sky');
+    return false;
+  }
+  if (STATE.qi < 2) {
+    if (!silent) showToast('灵气不足', '点亮单个穴窍需 2 点灵气（去新手村打坐或打怪可快速获取灵气）。', 'rose');
+    return false;
+  }
+  STATE.qi -= 2;
+  STATE.openedAcupoints.add(idx);
+  playSfx('chime');
+  checkMeridianAndRealmProgress();
+  if (!silent) {
+    showToast(`✨ 点亮穴窍：${pt.code} 【${pt.name}】`, `所属：${pt.meridian} · 位置：${pt.loc}`, 'amber');
+    logEvent(`✨ 点亮【${pt.meridian} · ${pt.name}(${pt.code})】`);
   }
   updateAllUI();
+  return true;
+}
+
+function lightSelectedAcupoint() {
+  lightSingleAcupoint(STATE.selectedAcupointIdx, false);
+}
+
+function openAcupoints(n = 12) {
+  if (!DATA.acupoints) return;
+  const cost = n === 12 ? 20 : 90;
+  if (STATE.qi < cost) { showToast('灵气不足', `需要 ${cost} 点灵气。`, 'rose'); return; }
+
+  // Build ordered candidate list: current selected meridian first, then remaining meridians
+  const candidates = [];
+  if (STATE.selectedMeridian !== 'ALL') {
+    const m = getMeridianById(STATE.selectedMeridian);
+    if (m) candidates.push(...m.pointIds);
+  }
+  for (const pt of DATA.acupoints.points) {
+    if (!candidates.includes(pt.idx)) candidates.push(pt.idx);
+  }
+
+  let openedNow = 0;
+  let lastOpened = -1;
+  for (const idx of candidates) {
+    if (!STATE.openedAcupoints.has(idx)) {
+      STATE.openedAcupoints.add(idx);
+      openedNow++;
+      lastOpened = idx;
+      if (openedNow >= n) break;
+    }
+  }
+  if (openedNow === 0) {
+    showToast('周身圆满！', '全部 361 处经脉穴窍已悉数点亮！', 'emerald');
+    return;
+  }
+
+  STATE.qi -= cost;
+  if (lastOpened >= 0) {
+    STATE.selectedAcupointIdx = lastOpened;
+    if (acupointViewer) acupointViewer.focusPoint(DATA.acupoints.points[lastOpened]);
+  }
+  playSfx('chime');
+  const lastPt = DATA.acupoints.points[lastOpened];
+  showToast(`⚡ 顺脉连开 ${openedNow} 处穴窍！`, `最新点亮：${lastPt.code}【${lastPt.name}】(${lastPt.meridian})，已在3D人体模型上发光！`, 'amber');
+  checkMeridianAndRealmProgress();
+  updateAllUI();
+}
+
+function lightCurrentMeridian() {
+  if (!DATA.acupoints) return;
+  const mId = STATE.selectedMeridian === 'ALL' ? DATA.acupoints.points[STATE.selectedAcupointIdx]?.meridianId : STATE.selectedMeridian;
+  const m = getMeridianById(mId);
+  if (!m) return;
+  const unlit = m.pointIds.filter(id => !STATE.openedAcupoints.has(id));
+  if (unlit.length === 0) {
+    showToast('经脉已贯通', `【${m.name}】全部 ${m.count} 穴已全部点亮！`, 'emerald');
+    return;
+  }
+  const cost = Math.max(2, Math.round(unlit.length * 1.6));
+  if (STATE.qi < cost) {
+    showToast('灵气不足', `贯通【${m.name}】剩余 ${unlit.length} 穴需 ${cost} 灵气（当前 ${Math.floor(STATE.qi)}），可先逐个点亮或去打坐积攒灵气！`, 'rose');
+    return;
+  }
+  STATE.qi -= cost;
+  for (const id of unlit) STATE.openedAcupoints.add(id);
+  STATE.selectedAcupointIdx = unlit[unlit.length - 1];
+  if (acupointViewer) {
+    acupointViewer.selectedMeridian = m.id;
+    acupointViewer.focusPoint(DATA.acupoints.points[STATE.selectedAcupointIdx]);
+  }
+  STATE.selectedMeridian = m.id;
+  checkMeridianAndRealmProgress();
+  updateAllUI();
+}
+
+function selectMeridianFilter(mId) {
+  STATE.selectedMeridian = mId;
+  if (acupointViewer) {
+    acupointViewer.selectedMeridian = mId;
+    if (mId === 'ALL') {
+      acupointViewer.setViewPreset('front');
+    } else {
+      const m = getMeridianById(mId);
+      if (m && m.pointIds.length) {
+        STATE.selectedAcupointIdx = m.pointIds[0];
+        if (mId === 'BL' || mId === 'GV' || mId === 'SI') acupointViewer.setViewPreset('back');
+        else if (mId === 'GB') acupointViewer.setViewPreset('right');
+        else acupointViewer.setViewPreset('front');
+        acupointViewer.selectedIdx = STATE.selectedAcupointIdx;
+      }
+    }
+  }
+  updateAllUI();
+}
+
+function selectAcupointByIdx(idx, shouldLight = false) {
+  if (!DATA.acupoints || !DATA.acupoints.points[idx]) return;
+  STATE.selectedAcupointIdx = idx;
+  if (acupointViewer) acupointViewer.focusPoint(DATA.acupoints.points[idx]);
+  if (shouldLight) lightSingleAcupoint(idx, false);
+  else updateAllUI();
+}
+
+function setAcupointView(preset) {
+  if (!acupointViewer) return;
+  acupointViewer.setViewPreset(preset);
+  const btn = document.getElementById('acupointSpinBtn');
+  if (btn) btn.textContent = '🔄 旋转: 关';
+}
+
+function toggleAcupointSpin() {
+  if (!acupointViewer) return;
+  acupointViewer.autoSpin = !acupointViewer.autoSpin;
+  const btn = document.getElementById('acupointSpinBtn');
+  if (btn) btn.textContent = `🔄 旋转: ${acupointViewer.autoSpin ? '开' : '关'}`;
+}
+
+function zoomAcupointView(delta) {
+  if (!acupointViewer) return;
+  acupointViewer.zoom = Math.max(1.25, Math.min(4.2, acupointViewer.zoom + delta));
+}
+
+function renderAcupointList() {
+  if (!DATA || !DATA.acupoints) return;
+  const chipEl = document.getElementById('acupointChipList');
+  if (!chipEl) return;
+  const q = (document.getElementById('acupointSearchInput')?.value || '').trim().toLowerCase();
+  const pts = DATA.acupoints.points.filter(pt => {
+    if (!q && STATE.selectedMeridian !== 'ALL' && pt.meridianId !== STATE.selectedMeridian) return false;
+    if (!q) return true;
+    return pt.name.toLowerCase().includes(q) || pt.code.toLowerCase().includes(q) || pt.loc.toLowerCase().includes(q) || pt.meridian.toLowerCase().includes(q);
+  });
+  const limit = q ? 120 : (STATE.selectedMeridian === 'ALL' ? 80 : 100);
+  const shown = pts.slice(0, limit);
+  chipEl.innerHTML = shown.map(pt => {
+    const lit = STATE.openedAcupoints.has(pt.idx);
+    const sel = pt.idx === STATE.selectedAcupointIdx;
+    return `
+      <button onclick="selectAcupointByIdx(${pt.idx}, false)" ondblclick="selectAcupointByIdx(${pt.idx}, true)" title="${pt.code} ${pt.name}：${pt.loc}" class="px-1.5 py-1 rounded border text-left truncate transition ${
+        sel ? 'border-amber-400 bg-amber-500/25 text-amber-200 font-bold'
+            : (lit ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300 font-semibold'
+                   : 'border-[var(--border)] bg-[var(--content)] text-slate-300 hover:border-sky-400')
+      }">
+        <span class="font-mono text-[10px] opacity-75">${pt.code}</span> ${pt.name}${lit ? ' ✨' : ''}
+      </button>
+    `;
+  }).join('') + (pts.length > limit ? `<div class="col-span-full text-center text-[10px] text-slate-400 py-1">已显示前 ${limit}/${pts.length} 穴，选择具体经脉或输入搜索词查看全部 361 穴</div>` : '');
+}
+
+function renderMeridianUI() {
+  if (!DATA || !DATA.acupoints) return;
+  const ap = DATA.acupoints;
+
+  // 1. Meridian Filter Buttons
+  const fGrid = document.getElementById('meridianFilterGrid');
+  if (fGrid) {
+    fGrid.innerHTML = `
+      <button onclick="selectMeridianFilter('ALL')" class="px-2 py-1 rounded-md border transition ${STATE.selectedMeridian === 'ALL' ? 'bg-[var(--primary)] text-white border-transparent font-bold' : 'bg-[var(--content)] border-[var(--border)] text-slate-300'}">
+        全部 (${STATE.openedAcupoints.size}/361)
+      </button>
+    ` + ap.meridians.map(m => {
+      const litCnt = m.pointIds.filter(id => STATE.openedAcupoints.has(id)).length;
+      const active = STATE.selectedMeridian === m.id;
+      const done = litCnt === m.count;
+      return `
+        <button onclick="selectMeridianFilter('${m.id}')" class="px-2 py-1 rounded-md border flex items-center gap-1 transition ${
+          active ? 'bg-amber-500/20 border-amber-400 text-amber-200 font-bold'
+                 : (done ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300' : 'bg-[var(--content)] border-[var(--border)] text-slate-300 hover:border-slate-500')
+        }">
+          <span class="w-2 h-2 rounded-full inline-block" style="background:${m.color}"></span>
+          <span>${m.name.replace(/^[手足][太少厥阳][阴阳明]+/, '')}</span>
+          <span class="font-mono text-[10px] opacity-80">${litCnt}/${m.count}</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  const badge = document.getElementById('meridianCompleteBadge');
+  if (badge) badge.textContent = `已贯通 ${STATE.completedMeridians.size}/14 经脉`;
+
+  // 2. Top-Left 3D Viewer HUD
+  const hudTitle = document.getElementById('meridianHudTitle');
+  const hudFlow = document.getElementById('meridianHudFlow');
+  if (hudTitle && hudFlow) {
+    if (STATE.selectedMeridian === 'ALL') {
+      hudTitle.textContent = `全部 14 经脉 · 已点亮 ${STATE.openedAcupoints.size}/361 穴`;
+      hudFlow.textContent = '左侧为阴经，右侧为阳经，正中为任督二脉 · 点击穴位发光点亮';
+    } else {
+      const m = getMeridianById(STATE.selectedMeridian);
+      if (m) {
+        const litCnt = m.pointIds.filter(id => STATE.openedAcupoints.has(id)).length;
+        hudTitle.textContent = `${m.name} (${litCnt}/${m.count}) · ${m.shichen}`;
+        hudFlow.textContent = `走向：${m.flow}`;
+      }
+    }
+  }
+
+  // 3. Selected Acupoint Info Card
+  const pt = ap.points[STATE.selectedAcupointIdx] || ap.points[0];
+  if (pt) {
+    const m = getMeridianById(pt.meridianId);
+    const isLit = STATE.openedAcupoints.has(pt.idx);
+    document.getElementById('selAcuCode').textContent = pt.code;
+    document.getElementById('selAcuName').textContent = pt.name;
+    document.getElementById('selAcuMeridian').textContent = `${pt.meridian} · ${m?.group || ''}`;
+    const st = document.getElementById('selAcuStatus');
+    st.textContent = isLit ? '✨ 已点亮发光' : '未点亮';
+    st.className = isLit
+      ? 'px-2 py-0.5 rounded text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold'
+      : 'px-2 py-0.5 rounded text-[11px] bg-slate-700 text-slate-300';
+    document.getElementById('selAcuLoc').textContent = `精确位置：${pt.loc}`;
+    document.getElementById('selAcuMeta').textContent = m ? `走向：${m.flow} ｜ 时辰：${m.shichen} ｜ 调理：${m.focus}` : '';
+    const btn = document.getElementById('lightOneAcuBtn');
+    if (btn) {
+      btn.textContent = isLit ? '✅ 此穴已点亮发光' : `✨ 点亮【${pt.name}】 (2灵气)`;
+      btn.disabled = isLit;
+      btn.style.opacity = isLit ? '0.6' : '1';
+    }
+  }
+
+  // 4. Complete 经脉走向图 Table
+  const tb = document.getElementById('meridianFlowTableBody');
+  if (tb) {
+    tb.innerHTML = ap.meridians.map(m => {
+      const litCnt = m.pointIds.filter(id => STATE.openedAcupoints.has(id)).length;
+      const sel = STATE.selectedMeridian === m.id;
+      return `
+        <tr onclick="selectMeridianFilter('${m.id}')" class="cursor-pointer transition ${sel ? 'bg-amber-500/15' : 'hover:bg-slate-800/70'}">
+          <td class="px-2 py-1.5 whitespace-nowrap">
+            <div class="flex items-center gap-1 font-bold" style="color:${m.color}">
+              <span class="w-2 h-2 rounded-full inline-block shrink-0" style="background:${m.color}"></span>
+              <span>${m.name}</span>
+              <span class="font-mono text-[10px] text-slate-400">(${litCnt}/${m.count})</span>
+            </div>
+            <div class="text-[10px] text-slate-400">${m.group}</div>
+          </td>
+          <td class="px-2 py-1.5 text-slate-200 leading-snug">${m.flow}</td>
+          <td class="px-2 py-1.5 whitespace-nowrap text-sky-300 font-mono text-[10px]">${m.shichen}</td>
+          <td class="px-2 py-1.5 leading-snug">
+            <div class="text-slate-300">${m.focus}</div>
+            <div class="text-emerald-400 text-[10px]">贯通：${m.bonus}</div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  renderAcupointList();
 }
 
 function refinePurity() {
@@ -2213,8 +2503,10 @@ function updateAllUI() {
       <div>${e.name}</div>
     </button>
   `).join('');
-  document.getElementById('acupointText').textContent = `${STATE.acupoints} / 360`;
-  document.getElementById('acupointBar').style.width = `${(STATE.acupoints / 360) * 100}%`;
+  const totalAcu = DATA.acupoints ? DATA.acupoints.total : 361;
+  document.getElementById('acupointText').textContent = `${STATE.acupoints} / ${totalAcu}`;
+  document.getElementById('acupointBar').style.width = `${(STATE.acupoints / totalAcu) * 100}%`;
+  renderMeridianUI();
   document.getElementById('purityText').textContent = `${STATE.purity} / ${STATE.purityCap}`;
   document.getElementById('purityBar').style.width = `${STATE.purity}%`;
   document.getElementById('breakCountInline').textContent = STATE.breakItems;
@@ -2358,6 +2650,9 @@ function loop(ts) {
   updateArena(dt);
   renderArena3D();
   renderStudio3D(dt);
+  if (STATE.tab === 'cultivate' && acupointViewer && DATA?.acupoints) {
+    acupointViewer.render(dt, DATA.acupoints, STATE.openedAcupoints, getDantianElem().color);
+  }
   requestAnimationFrame(loop);
 }
 
@@ -2371,7 +2666,10 @@ Object.assign(window, {
   selectWeapon, selectDisha,
   toggleStudioSpin, exportCurrentModelOBJ,
   advanceSolarTerm, gatherIntel,
-  selectDantianElem, openAcupoints, refinePurity, attemptForceBreak, attemptDestinyBreak, rerollBagua,
+  selectDantianElem, openAcupoints, lightSelectedAcupoint, lightCurrentMeridian,
+  selectMeridianFilter, selectAcupointByIdx, renderAcupointList,
+  setAcupointView, toggleAcupointSpin, zoomAcupointView,
+  refinePurity, attemptForceBreak, attemptDestinyBreak, rerollBagua,
   apprenticeMentor, bondPartner, createChildHeir, toggleActiveCharacter, switchToChildAndPlay, childReturnHome,
   toggleSound, updateAllUI,
   getPhysicsState: () => {
@@ -2405,6 +2703,18 @@ function bootstrap() {
     mapCanvas = document.getElementById('mapCanvas');
     mapCtx = mapCanvas.getContext('2d');
 
+    // Initialize 3D Interactive 361-Acupoint Human Meridian Viewer
+    const agl = document.getElementById('acupointGlCanvas');
+    const ahud = document.getElementById('acupointHudCanvas');
+    if (agl && ahud && AcupointViewer3D && DATA.acupoints) {
+      acupointViewer = new AcupointViewer3D(agl, ahud, (idx, dblClick) => {
+        selectAcupointByIdx(idx, dblClick);
+      });
+      const qihai = DATA.acupoints.points.find(p => p.code === 'CV6');
+      STATE.selectedAcupointIdx = qihai ? qihai.idx : 0;
+      acupointViewer.selectedIdx = STATE.selectedAcupointIdx;
+    }
+
     document.getElementById('engineBadge').textContent = combatRenderer.isWebGL ? 'WebGL 3D · 写实模型' : '3D软光栅';
 
     setupInputs();
@@ -2416,8 +2726,8 @@ function bootstrap() {
   } catch (err) {
     console.error(err);
     if (statusEl) {
-      statusEl.innerHTML = `<div class="text-rose-400 font-bold mb-1">JSON 数据加载失败</div>
-        <div class="text-xs text-slate-300 leading-relaxed">浏览器禁止直接双击 <code>file://</code> 读取外部 JSON 文件。<br/>请使用本地服务器（如 <code>python3 -m http.server 8000</code>）或通过 GitHub Pages 访问。<br/><span class="opacity-70">${err.message}</span></div>`;
+      statusEl.innerHTML = `<div class="text-rose-400 font-bold mb-1">游戏模块初始化失败</div>
+        <div class="text-xs text-slate-300 leading-relaxed">${err.message}</div>`;
     }
   }
 }
